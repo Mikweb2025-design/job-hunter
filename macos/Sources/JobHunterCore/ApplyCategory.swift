@@ -9,6 +9,9 @@ public enum ApplyCategory: String, CaseIterable, Sendable, Identifiable, Hashabl
     case manual
     /// Applied (status beworben/gespräch/angebot, or an e-mail was really sent).
     case applied
+    /// Applied more than `ghostingDays` days ago and still no reply from the employer
+    /// (same rule as the server's `👻 Ghosting` view).
+    case ghosting
     /// Rejected / put aside (status absage or zu_weit): never auto-sent.
     case later
 
@@ -19,22 +22,47 @@ public enum ApplyCategory: String, CaseIterable, Sendable, Identifiable, Hashabl
         case .automatic: "✉ Automatisch per E-Mail"
         case .manual: "🖐 Manuell bewerben"
         case .applied: "✅ Beworben"
+        case .ghosting: "👻 Ghosting"
         case .later: "⏸ Später/abgelehnt"
         }
     }
 
-    public static func of(_ job: JobSummary, blocklist: [String] = []) -> ApplyCategory {
-        if job.sendState?.isSent == true { return .applied }
+    /// Same threshold as the server's `views.GHOSTING_DAYS`.
+    public static let ghostingDays = 15
+
+    public static func of(_ job: JobSummary, blocklist: [String] = [], now: Date = .now) -> ApplyCategory {
+        if job.sendState?.isSent == true || [.beworben, .gespraech, .angebot].contains(job.status) {
+            return isGhosting(job, now: now) ? .ghosting : .applied
+        }
         switch job.status {
-        case .beworben, .gespraech, .angebot: return .applied
         case .absage, .zuWeit: return .later
         case .neu, .interessant: break
+        case .beworben, .gespraech, .angebot: break  // handled above
         }
         if let email = job.applyEmail?.trimmingCharacters(in: .whitespaces), !email.isEmpty,
            !isBlocked(company: job.company, blocklist: blocklist) {
             return .automatic
         }
         return .manual
+    }
+
+    /// Application day: `applied_date`, else the last status change (server `views._applied_day`).
+    public static func appliedDay(_ job: JobSummary) -> Date? {
+        Tracker.day(job.appliedDate ?? job.statusUpdatedAt)
+    }
+
+    /// Applied (`beworben`) at least `ghostingDays` ago and still no employer reply.
+    /// An answer from the mailbox (Rückfrage, Unterlagen, Einladung, Absage) ends ghosting;
+    /// an Eingangsbestätigung alone does not (server `replies.RESPONSE_KINDS`).
+    public static func isGhosting(_ job: JobSummary, now: Date = .now) -> Bool {
+        guard job.status == .beworben, Tracker.replyKind(job) == nil,
+              let applied = appliedDay(job) else { return false }
+        return Tracker.days(from: applied, to: now) >= ghostingDays
+    }
+
+    /// Days since applying (for the label), nil when the date is unknown.
+    public static func ghostDays(_ job: JobSummary, now: Date = .now) -> Int? {
+        appliedDay(job).map { Tracker.days(from: $0, to: now) }
     }
 
     /// Same rule as the server (`send.blocklist`: case-insensitive substring of the company).

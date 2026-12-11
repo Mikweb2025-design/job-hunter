@@ -63,6 +63,7 @@ struct JobListView: View {
         case .far: "Keine Stellen als „Zu weit“ markiert – weder E-Mail noch Portal."
         case .manual: "Keine offenen Stellen ohne E-Mail-Adresse."
         case .automatic: "Keine offenen Stellen mit Bewerbungs-Adresse."
+        case .ghosting: "Keine Ghosting-Fälle – alle Bewerbungen liegen unter 15 Tagen oder haben eine Antwort."
         case .recent: "In den letzten \(AppModel.recentDays) Tagen wurden keine neuen Stellen gefunden."
         default: "Starte einen Suchlauf oder lockere die Filter."
         }
@@ -77,6 +78,9 @@ struct JobListView: View {
         case .automatic:
             ListHint(icon: "envelope.fill", tint: .blue,
                      text: "Diese Stellen haben eine Bewerbungs-Adresse. Die App sendet per Apple Mail – nur nach den Regeln des Servers (Testmodus, Freigabe, Tageslimit) und nie offline.")
+        case .ghosting:
+            ListHint(icon: "hourglass", tint: .secondary,
+                     text: "Beworben vor mehr als 15 Tagen und noch keine Antwort: nachfassen oder als Absage markieren. Eine Rückfrage, Unterlagen-Anforderung, Einladung oder Absage per E-Mail beendet das Ghosting.")
         case .recent:
             ListHint(icon: "sparkles", tint: .purple,
                      text: "Neueste zuerst – auch Stellen aus deinen Job-Alerts (LinkedIn, StepStone, Indeed). Bei Alerts ohne Anzeigentext: „Anzeigentext einfügen“, dann schreibt die KI das Anschreiben.")
@@ -231,6 +235,8 @@ struct ApplyMethodLabel: View {
                       "hand.point.up.left.fill", .orange, bold: true)
             case .applied:
                 label(appliedText, "checkmark.circle.fill", .green, bold: false)
+            case .ghosting:
+                label(ghostingText, "hourglass", .secondary, bold: false)
             case .later:
                 label(job.status == .zuWeit ? "Zu weit – nicht bewerben" : "Später/abgelehnt",
                       "pause.circle", .gray, bold: false)
@@ -243,6 +249,7 @@ struct ApplyMethodLabel: View {
         case .automatic: "envelope.fill"
         case .manual: "hand.point.up.left.fill"
         case .applied: "checkmark.circle.fill"
+        case .ghosting: "hourglass"
         case .later: "pause.circle"
         }
     }
@@ -252,8 +259,16 @@ struct ApplyMethodLabel: View {
         case .automatic: .blue
         case .manual: .orange
         case .applied: .green
+        case .ghosting: .secondary
         case .later: .gray
         }
+    }
+
+    private var ghostingText: String {
+        if let days = ApplyCategory.ghostDays(job) {
+            return "👻 Ghosting – keine Antwort seit \(days) Tagen"
+        }
+        return "👻 Ghosting – keine Antwort"
     }
 
     private var appliedText: String {

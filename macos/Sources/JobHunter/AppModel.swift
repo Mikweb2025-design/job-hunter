@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
-    case today, recent, automatic, manual, applied, later, far, jobs, tracker, outbox
+    case today, recent, automatic, manual, applied, ghosting, later, far, jobs, tracker, outbox
     var id: String { rawValue }
 
     var category: ApplyCategory? {
@@ -12,6 +12,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
         case .automatic: .automatic
         case .manual: .manual
         case .applied: .applied
+        case .ghosting: .ghosting
         case .later: .later
         default: nil
         }
@@ -271,7 +272,7 @@ final class AppModel {
             .filter { j in
                 guard let d = j.fetchedDate, d >= cutoff, matchesListFilter(j) else { return false }
                 let c = category(of: j)
-                return c != .applied && c != .later
+                return c != .applied && c != .ghosting && c != .later
             }
             .sorted { ($0.fetchedDate ?? .distantPast, $0.score) > ($1.fetchedDate ?? .distantPast, $1.score) }
     }

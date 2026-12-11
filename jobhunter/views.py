@@ -6,6 +6,7 @@
 * manual   – "🖐 Manuell bewerben": status neu/interessant, no address (or blocked company):
               apply by hand through the posting / portal.
 * applied  – "✅ Beworben": status beworben/gespraech/angebot, or a real send was logged.
+* ghosting – "👻 Ghosting": applied more than GHOSTING_DAYS days ago and still no reply.
 * later    – "⏸ Später/Abgelehnt": status absage.
 * far      – "🗺️ Zu weit weg": status zu_weit, or still-open jobs outside
               Berlin/Brandenburg without explicit 100% remote (see jobhunter.location).
@@ -19,21 +20,24 @@ from __future__ import annotations
 
 from datetime import date
 
+from . import replies
 from .db import Database
 from .location import location_ok
 from .outbox import BLOCKER_TEXT, Gate, is_blocked_company, render_email
 
-VIEWS = ("today", "auto", "manual", "applied", "later", "far")
-CATEGORIES = ("auto", "manual", "applied", "later", "far")
+VIEWS = ("today", "auto", "manual", "applied", "ghosting", "later", "far")
+CATEGORIES = ("auto", "manual", "applied", "ghosting", "later", "far")
 VIEW_LABELS = {
     "today": "Heute zu tun",
     "auto": "✉ Automatisch per E-Mail",
     "manual": "🖐 Manuell bewerben",
     "applied": "✅ Beworben",
+    "ghosting": "👻 Ghosting",
     "later": "⏸ Später/Abgelehnt",
     "far": "🗺️ Zu weit weg",
 }
 TODAY_LIMIT = 10
+GHOSTING_DAYS = 15
 APPLIED = ("beworben", "gespraech", "angebot")
 
 
@@ -42,9 +46,32 @@ def real_sent_ids(db: Database) -> set[int]:
         return {r[0] for r in c.execute("SELECT DISTINCT job_id FROM sent_log WHERE dry_run=0")}
 
 
+def _applied_day(job: dict) -> date | None:
+    raw = (job.get("applied_date") or job.get("status_updated_at") or "")[:10]
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def is_ghosting(job: dict, today: date | None = None) -> bool:
+    """Applied (status beworben) more than GHOSTING_DAYS days ago and still no employer reply."""
+    if job.get("status") != "beworben":
+        return False
+    if job.get("reply_kind") in replies.RESPONSE_KINDS:
+        return False  # Rückfrage/Unterlagen/Einladung/Absage per Mail is a real answer
+    applied = _applied_day(job)
+    return applied is not None and ((today or date.today()) - applied).days >= GHOSTING_DAYS
+
+
+def ghost_days(job: dict, today: date | None = None) -> int | None:
+    applied = _applied_day(job)
+    return ((today or date.today()) - applied).days if applied else None
+
+
 def classify(job: dict, sent_ids: set[int], blocklist: list[str]) -> str:
     if job["id"] in sent_ids or job.get("status") in APPLIED:
-        return "applied"
+        return "ghosting" if is_ghosting(job) else "applied"
     if job.get("status") == "absage":
         return "later"
     if job.get("status") == "zu_weit":
@@ -65,6 +92,9 @@ def apply_label(job: dict, category: str) -> str:
     elif category == "applied":
         d = job.get("applied_date") or ""
         return "Beworben" + (f" am {d[8:10]}.{d[5:7]}.{d[:4]}" if len(d) >= 10 else "")
+    elif category == "ghosting":
+        days = ghost_days(job)
+        return "👻 Ghosting – keine Antwort" + (f" seit {days} Tagen" if days is not None else "")
     elif category == "far":
         return "Zu weit weg – kein Umzug (nur manuell prüfen)"
     else:

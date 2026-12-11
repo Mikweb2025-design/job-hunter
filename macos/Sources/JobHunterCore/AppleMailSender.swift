@@ -117,9 +117,21 @@ public struct AppleMailSender: MailSending {
         s.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
     }
 
-    @MainActor
+    /// Serial background queue for all AppleScript calls. Mail can take seconds (or block on the
+    /// Automation prompt) – running this on the main actor froze the whole UI (beach ball).
+    private static let scriptQueue = DispatchQueue(label: "de.daniele.JobHunter.applescript", qos: .userInitiated)
+
     static func call<T: Sendable>(_ handler: String, _ args: [ScriptArg], source: String = scriptSource,
-                                  _ transform: (NSAppleEventDescriptor) -> T) throws -> T {
+                                  _ transform: @escaping @Sendable (NSAppleEventDescriptor) -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+            scriptQueue.async {
+                cont.resume(with: Result { try runScript(handler, args, source: source, transform) })
+            }
+        }
+    }
+
+    private static func runScript<T>(_ handler: String, _ args: [ScriptArg], source: String,
+                                     _ transform: (NSAppleEventDescriptor) -> T) throws -> T {
         guard let script = NSAppleScript(source: source) else { throw SendError.mail("Skript ungültig") }
         let params = NSAppleEventDescriptor.list()
         for (i, arg) in args.enumerated() {

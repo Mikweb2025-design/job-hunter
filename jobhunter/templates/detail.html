@@ -3,7 +3,7 @@
 {% block title %}{{ job.title }} – {{ t('app_title') }}{% endblock %}
 {% block content %}
 {% set bd = job.score_breakdown %}
-<p class="crumbs small"><a href="{% if back_url == 'tracker' %}{{ base }}/tracker{% elif back_url == 'today' %}{{ base }}/today{% else %}{{ base }}/{% if job.view in ('auto', 'manual', 'applied', 'later', 'far') %}?view={{ job.view }}{% endif %}{% endif %}">← {{ t('back') }}</a>
+<p class="crumbs small"><a href="{% if back_url == 'tracker' %}{{ base }}/tracker{% elif back_url == 'today' %}{{ base }}/today{% else %}{{ base }}/{% if job.view in ('auto', 'manual', 'applied', 'ghosting', 'later', 'far') %}?view={{ job.view }}{% endif %}{% endif %}">← {{ t('back') }}</a>
   · <a href="{{ base }}/tracker">Tracker</a></p>
 
 <header class="job-head">

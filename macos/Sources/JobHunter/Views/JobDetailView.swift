@@ -334,6 +334,17 @@ struct JobDetailView: View {
             Label(s.sendState?.isSent == true ? "Beworben per E-Mail" : "Beworben" + (s.appliedDate.map { " am \($0)" } ?? ""),
                   systemImage: "checkmark.circle.fill")
                 .font(.headline).foregroundStyle(.green)
+        case .ghosting:
+            let days = ApplyCategory.ghostDays(s).map { " seit \($0) Tagen" } ?? ""
+            GroupBox {
+                Text("Beworben\(days) und noch keine Antwort der Firma. Nachfassen oder unten den Status auf „Absage“ setzen. Eine Rückfrage, Unterlagen-Anforderung, Einladung oder Absage per E-Mail beendet das Ghosting automatisch.")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
+            } label: {
+                Label("👻 Ghosting – keine Antwort", systemImage: "hourglass")
+                    .font(.headline).foregroundStyle(.secondary)
+            }
         }
         }
     }

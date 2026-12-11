@@ -123,7 +123,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     templates.env.globals["send_status"] = lambda: status_summary(settings, Gate(settings, db), db.client_states())
     def _nav_counts() -> dict:
         jobs = annotate(db.list_jobs(limit=100000), real_sent_ids(db), settings.send.blocklist)
-        counts = {v: 0 for v in ("auto", "manual", "applied", "later", "far")}
+        counts = {v: 0 for v in ("auto", "manual", "applied", "ghosting", "later", "far")}
         cutoff = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).isoformat()
         recent = 0
         sent = tracker.real_sends(db)
@@ -131,7 +131,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         follow = 0
         for j in jobs:
             counts[j["view"]] += 1
-            if j["view"] not in ("applied", "later") and (j.get("fetched_at") or "") >= cutoff:
+            if j["view"] not in ("applied", "ghosting", "later") and (j.get("fetched_at") or "") >= cutoff:
                 recent += 1
             if tracker.follow_up_due(j, sent, today_d):
                 follow += 1
@@ -225,7 +225,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         annotate(jobs, real_sent_ids(db), settings.send.blocklist)
         if f.get("view") == "recent":
             # "Neu": open jobs found/imported recently, newest first (like the Mac app).
-            jobs = sorted([j for j in jobs if j["view"] not in ("applied", "later")],
+            jobs = sorted([j for j in jobs if j["view"] not in ("applied", "ghosting", "later")],
                           key=lambda j: (j.get("fetched_at") or "", j.get("score") or 0), reverse=True)[:500]
         elif f.get("view"):
             jobs = filter_view(jobs, f["view"])[:500]

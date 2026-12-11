@@ -39,6 +39,7 @@
     <a class="vtab {% if active_view == 'outbox' %}active{% endif %}" href="{{ base }}/outbox" {% if active_view == 'outbox' %}aria-current="page"{% endif %}>📤 {{ t('outbox') }}</a>
     <a class="vtab {% if active_view == 'profile' %}active{% endif %}" href="{{ base }}/profile" {% if active_view == 'profile' %}aria-current="page"{% endif %}>⚙️ Profil</a>
     <span class="vsep" aria-hidden="true"></span>
+    <a class="vtab minor {% if active_view == 'ghosting' %}active{% endif %}" href="{{ base }}/?view=ghosting" {% if active_view == 'ghosting' %}aria-current="page"{% endif %}>👻 Ghosting <span class="count">{{ vc.ghosting }}</span></a>
     <a class="vtab minor {% if active_view == 'applied' %}active{% endif %}" href="{{ base }}/?view=applied">✅ Beworben <span class="count">{{ vc.applied }}</span></a>
     <a class="vtab minor {% if active_view == 'later' %}active{% endif %}" href="{{ base }}/?view=later">⏸ Später <span class="count">{{ vc.later }}</span></a>
     <a class="vtab minor {% if active_view == 'far' %}active{% endif %}" href="{{ base }}/?view=far">🗺️ Zu weit <span class="count">{{ vc.far }}</span></a>

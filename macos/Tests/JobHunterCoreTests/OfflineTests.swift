@@ -363,8 +363,8 @@ struct CategoryTests {
         let all = try jobs()
         let cat = Dictionary(uniqueKeysWithValues: all.map { ($0.id, ApplyCategory.of($0)) })
         #expect(cat[6] == .automatic)   // jobs@acme.de, neu
-        #expect(cat[7] == .applied)     // sent
-        #expect(cat[4] == .applied)     // beworben
+        #expect(cat[7] == .ghosting)    // sent 03.10., no reply -> 👻 Ghosting
+        #expect(cat[4] == .ghosting)    // beworben 03.10., no reply -> 👻 Ghosting
         #expect(cat[3] == .manual)      // no address
         var rejected = all.first { $0.id == 3 }!
         rejected.status = .absage

@@ -116,6 +116,9 @@ struct SidebarView: View {
                 case "applied":
                     categoryRow(.applied, title: views.labels["applied"],
                                 help: "Beworben, Gespräch, Angebot oder E-Mail gesendet")
+                case "ghosting":
+                    categoryRow(.ghosting, title: views.labels["ghosting"],
+                                help: "Beworben vor mehr als 15 Tagen – noch keine Antwort der Firma")
                 case "later":
                     categoryRow(.later, title: views.labels["later"],
                                 help: "Abgesagt / zurückgestellt")
@@ -132,6 +135,7 @@ struct SidebarView: View {
             categoryRow(.automatic, help: "Hat eine Bewerbungs-Adresse – die App kann per E-Mail senden (Server-Regeln)")
             categoryRow(.manual, help: "Keine E-Mail-Adresse – hier musst DU dich über das Portal bewerben")
             categoryRow(.applied, help: "Beworben, Gespräch, Angebot oder E-Mail gesendet")
+            categoryRow(.ghosting, help: "Beworben vor mehr als 15 Tagen – noch keine Antwort der Firma")
             categoryRow(.later, help: "Abgesagt / zurückgestellt")
         }
     }
