@@ -132,17 +132,6 @@
   <aside class="col-side">
     <section class="card" id="tracker">
       <h2>Tracker</h2>
-      {% if tcard.follow_up_due %}
-      <div class="callout warn small">
-        <strong>Nachfassen fällig</strong> – {% if tcard.days_since_applied is not none %}seit {{ tcard.days_since_applied }} Tagen keine Antwort.{% endif %}
-        <div class="row">
-          <a class="button" href="mailto:{{ fu.to }}?subject={{ fu.subject|urlencode }}&amp;body={{ fu.body|urlencode }}" title="Öffnet einen Entwurf in deinem Mailprogramm – nichts wird automatisch gesendet">✉ Entwurf öffnen</a>
-          <button type="button" class="ghost" data-copy="#fu-text">Text kopieren</button>
-          <form method="post" action="{{ base }}/jobs/{{ job.id }}/follow-up"><input type="hidden" name="back" value="detail"><input type="hidden" name="action" value="done"><button type="submit" class="ghost">Erledigt</button></form>
-        </div>
-        <textarea id="fu-text" hidden readonly>{{ fu.body }}</textarea>
-      </div>
-      {% endif %}
       {% if job.status == 'gespraech' and not job.interview_at %}<p class="callout small">Status „Gespräch“: trage den Termin ein – er erscheint im Tracker unter „Nächste Gespräche“.</p>{% endif %}
       <form method="post" action="{{ base }}/jobs/{{ job.id }}/status" class="stack">
         <input type="hidden" name="back" value="detail">
@@ -164,7 +153,6 @@
         <label>Noch nachzureichen <span class="small muted">(Komma-getrennt, leer = erledigt)</span><input type="text" name="docs_requested" value="{{ job.docs_requested or '' }}" placeholder="z. B. Arbeitszeugnisse, Gehaltsvorstellung"></label>
         <label>{{ t('applied_date') }}<input type="date" name="applied_date" value="{{ job.applied_date or '' }}"></label>
         <label>Gespräch am<input type="datetime-local" name="interview_at" value="{{ (job.interview_at or '')[:16] }}"></label>
-        <label>Nachfassen am <span class="small muted">(leer = {{ FOLLOW_UP_DAYS }} Tage nach der Bewerbung)</span><input type="date" name="follow_up_at" value="{{ job.follow_up_at or '' }}"></label>
         <label>{{ t('notes') }}<textarea name="notes" rows="4" placeholder="z. B. Ansprechpartner, Gesprächsnotizen …">{{ job.notes or '' }}</textarea></label>
         <button type="submit">{{ t('save') }}</button>
       </form>

@@ -72,6 +72,13 @@ _QUOTE_CUTS = [
 ]
 
 
+_RECOMMENDATION_CUTS = [
+    re.compile(r"(?:das könnte dir auch gefallen|aber das ist kein grund zur sorge|"
+               r"basierend auf deiner bewerbung haben wir ähnliche jobs|weitere jobs, die zu dir passen|"
+               r"diese jobs könnten dich auch interessieren)", re.I),
+]
+
+
 def strip_quoted(body: str) -> str:
     """The employer's own text: cut the quoted earlier mails (our application / our answer)."""
     text = "\n" + re.sub(r"\r\n?|[\u2028\u2029\u0085]", "\n", (body or "")[:MAX_BODY])
@@ -79,6 +86,10 @@ def strip_quoted(body: str) -> str:
     for rx in _QUOTE_CUTS:
         m = rx.search(text)
         if m:
+            cut = min(cut, m.start())
+    for rx in _RECOMMENDATION_CUTS:
+        m = rx.search(text[:cut])
+        if m and m.start() > 20:
             cut = min(cut, m.start())
     lines = [ln for ln in text[:cut].split("\n") if not ln.lstrip().startswith(">")]
     return "\n".join(lines).strip()
@@ -104,13 +115,21 @@ _CONDITIONAL = re.compile(
     r"nicht immer (?:eine )?persönliche)\b", re.I)
 
 _ABSAGE = re.compile(
-    r"(nicht (?:weiter |mehr )?(?:zu )?berücksichtig|nicht in die engere auswahl|nicht für sie entschieden|"
+    r"(nicht (?:weiter |mehr )?(?:zu )?berücksichtig|nicht[^.]{0,100}berücksichtig|nicht in die engere auswahl|nicht für sie entschieden|"
     r"nicht für dich entschieden|für (?:eine|einen) andere[nr]? (?:kandidat|bewerber)|"
-    r"mit anderen kandidat|anderen bewerber(?:innen|n)? entschieden|keinen positiven bescheid|"
+    r"mit anderen kandidat|anderen bewerber(?:innen|n)? entschieden|"
+    r"(?:für|mit|an)\s+(?:andere[nr]?|eine[nr]?\s+anderen?)\s+(?:talente?|kandidat\w*|bewerber\w*)[^.]{0,160}entschieden|"
+    r"(?:dir|ihnen|ihm|euch|uns)\s+(?:leider\s+|daher\s+)?absagen|"
+    r"decided not to (?:move|proceed|continue|go) forward|not to move forward with (?:your )?(?:candidacy|application)|"
+    r"keinen positiven bescheid|keine zusage|(?:als|einen) (?:potenziellen |möglichen )?kandidat(?:en|in)? (?:zu )?verlieren|nicht (?:weiter )?in betracht|nicht (?:mehr )?weiter berücksichtigen|"
+    r"(?:müssen|muss) (?:wir|ich) (?:ihnen|dir|euch) leider mitteilen|leider (?:keine|nicht) (?:positive|gute) nachricht|"
+    r"move forward with other|proceed with other candidates|(?:chosen|selected) (?:another|other) candidate|"
+    r"not (?:able|in a position) to offer you|will not be (?:moving|proceeding)|regret to inform|"
     r"keine positivere? rückmeldung|nicht für die nächste runde|nicht anbieten können|keine erfreulicheren nachrichten|(?:ihre|deine|eine) absage|absage (?:erteilen|mitteilen)|nicht (?:optimal|ausreichend)[^.]{0,80}(?:passt|übereinstimmt|entspricht)|"
     r"leider (?:müssen|muss|können|kann) (?:wir|ich) (?:ihnen|dir|euch)? ?(?:mitteilen|heute mitteilen)|"
     r"(?:stelle|position|bewerbung)[^.]{0,120}nicht (?:in ?frage|infrage) komm|"
     r"nicht (?:weiter )?in die engere (?:auswahl|wahl) (?:zieh|komm)|"
+    r"(?:bewerbung|kandidatur|bewerbungsprozess)[^.]{0,120}nicht weiter(?:zu)?\s*führ|"
     r"(?:bewerbung|kandidatur)[^.]{0,100}nicht weiter verfolg|"
     r"(?:stelle|position)[^.]{0,140}(?:an (?:eine|einen|andere)[^.]{0,80})?vergeben|"
     r"(?:stelle|position) (?:wurde |ist )?(?:bereits )?(?:besetzt|vergeben)|"
@@ -123,14 +142,17 @@ _EINLADUNG = re.compile(
     r"kennen ?lernen|terminvorschl|telefoninterview|vorstellungsgespräch|ihr(?:en)? termin am|"
     r"dein(?:en)? termin|neuer termin|terminverschiebung|kalendereinladung|meet\.google\.com|teams\.microsoft\.com|"
     r"zoom\.us/|hast du [^.?]{0,40}zeit\?|haben sie [^.?]{0,40}zeit\?|ich rufe (?:dich|sie) an|"
-    r"invite you to (?:an )?interview|schedule (?:a|an) (?:call|interview))",
+    r"invite you to (?:an )?interview|schedule (?:a|an) (?:call|interview)|erstgespräch|teamscall|"
+    r"(?:^|\n)(?:aktualisierte |neue )?einladung(?: mit hinweis aktualisiert)?:|(?:^|\n)(?:updated )?invitation:|"
+    r"bestätigt: [^.\n]{0,60}(?:gespräch|interview|kennenlern|call))",
     re.I)
 
 _EINGANG = re.compile(
     r"(eingangsbestätigung|bestätigen (?:wir )?(?:hiermit )?den eingang|ihre bewerbung (?:ist )?(?:bei uns )?eingegangen|"
     r"deine bewerbung (?:ist )?(?:bei uns )?eingegangen|haben (?:ihre|deine) bewerbung erhalten|"
     r"(?:ihre|deine) (?:unterlagen|mail) (?:haben wir erhalten|ist eingegangen)|automatische antwort|automatic reply|"
-    r"automatisierte eingangsbestätigung|etwas (?:zeit|geduld)|um (?:etwas )?geduld|"
+    r"(?:wir haben|haben)\s+(?:deine|ihre)\s+bewerbung\b[^.]{0,120}erhalten|eingang (?:deiner|ihrer) bewerbung|"
+    r"automatisierte eingangsbestätigung|etwas (?:zeit|geduld)|um (?:etwas |noch )?(?:ein )?(?:klein )?(?:wenig )?geduld|"
     r"(?:melden|setzen) uns (?:so bald|schnellstmöglich|baldmöglichst|zeitnah)|received your application|"
     r"thank you for (?:your )?(?:submitting|application)|vielen dank für (?:deine|ihre|dein|ihr) (?:bewerbung|interesse)|"
     r"(?:prüfen|sichten) (?:deine|ihre) unterlagen|bewerbungsdaten (?:nun )?im)",
@@ -138,10 +160,11 @@ _EINGANG = re.compile(
 
 # A request addressed to the applicant.
 _REQUEST = re.compile(
-    r"(benötigen (?:wir )?(?:noch|außerdem|zusätzlich)?|bitten? (?:wir |ich )?(?:sie|dich|euch)|bitte (?:sende|schick|reich|teil|nenn|lass)|"
+    r"(rückfrage|(?:wollte|möchte) ich (?:dich|sie|ihnen)[^.?]{0,20} fragen|benötigen (?:wir )?(?:noch|außerdem|zusätzlich)?|bitten? (?:wir |ich )?(?:sie|dich|euch)|bitte (?:sende|schick|reich|teil|nenn|lass)|"
     r"noch folgende|zukommen lassen|nachreich|nachzureichen|nachreichung|zu vervollständigen|vervollständigen sie|"
     r"können sie uns|kannst du uns|könnten sie uns|könntest du uns|teilen sie uns|teile uns|nennen sie uns|"
     r"würde uns interessieren|möchten wir (?:gern|gerne)? ?wissen|(?:zwei|einige|ein paar|noch) fragen|"
+    r"ich (?:sie|dich|euch) (?:herzlich )?bitten|würde ich (?:sie|dich|euch) (?:herzlich )?bitten|"
     r"bitte (?:um|noch)|wäre(?:n)? (?:wir )?dankbar|please (?:send|provide|share))",
     re.I)
 
@@ -177,7 +200,7 @@ _DEADLINE = re.compile(r"\bbis (?:spätestens |zum )?(\d{1,2}\.\d{1,2}\.(?:\d{4}
 # Questions that are only offers to ask ("Hast du weitere Fragen?").
 _FAQ = re.compile(r"(fragen|mehr erfahren|passwort|questions|talentpool|talent community|datenschutz)", re.I)
 # Strong requests: even an automatic acknowledgement that contains one is a real request.
-_STRONG = re.compile(r"(benötigen|noch folgende|zukommen lassen|nachreich|nachzureichen|zu vervollständigen|"
+_STRONG = re.compile(r"(rückfrage|(?:wollte|möchte) ich (?:dich|sie|ihnen)[^.?]{0,20} fragen|benötigen|noch folgende|zukommen lassen|nachreich|nachzureichen|zu vervollständigen|"
                      r"können sie uns|kannst du uns|könnten sie uns|könntest du uns|teilen sie uns|teile uns|"
                      r"würde uns interessieren|fragen:|please (?:send|provide))", re.I)
 # "Questions" that are only portal/admin steps, not an answer of the employer.
@@ -213,11 +236,14 @@ def classify(subject: str, body: str) -> Classification:
             if rx.search(scope) and name not in docs:
                 docs.append(name)
                 found_any = True
+        if not docs and re.search(r"\b(?:genannten |fehlenden |folgenden |ihre[n]? )?unterlagen\b", scope, re.I):
+            docs.append("Unterlagen")
+            found_any = True
         for name, rx in _Q_RX:
             if rx.search(scope) and name not in questions:
                 questions.append(name)
                 found_any = True
-        asking = asking or q or found_any
+        asking = asking or q or found_any or bool(req and _STRONG.search(s))
         m = _DEADLINE.search(scope)
         if m and not deadline:
             deadline = m.group(1)
@@ -235,7 +261,7 @@ def classify(subject: str, body: str) -> Classification:
         kind = "unterlagen"
     elif questions and set(questions) <= ADMIN_QUESTIONS:
         kind = "sonstiges"
-    elif asking and (questions or not _EINGANG.search(firm_text)):
+    elif asking and (questions or not _EINGANG.search(firm_text) or _STRONG.search(firm_text)):
         kind = "rueckfrage"
     elif _EINGANG.search(firm_text):
         kind = "eingang"
@@ -256,6 +282,7 @@ ATS_DOMAINS = (
     "personio.de", "personio.com", "softgarden", "join.com", "onlyfy.jobs", "successfactors", "icims",
     "hrworks", "workday", "greenhouse", "lever.co", "recruitee", "smartrecruiters", "bamboohr", "d.vinci",
     "dvinci", "rexx", "umantis", "concludis", "jobbase", "talention", "teamtailor", "ashbyhq", "breezy",
+    "instaffo.com",
     "gmail.com", "googlemail.com", "outlook.", "hotmail.", "gmx.", "web.de", "t-online.de", "yahoo.",
 )
 _GENERIC_TOKENS = {
@@ -331,14 +358,22 @@ def match_job(db: Database, it: ReplyItem, jobs: list[dict] | None = None,
         if re.search(r"\b(bewerbung|gespeichert|wir haben|bewerben sie)\b", company, re.I):
             continue
         toks = _tokens(company)
+        company_hit = score >= 100
         if toks:
-            if core and core in toks:
+            # The first distinctive token is the brand ("DACHSER System" → dachser): a hit on a
+            # secondary word ("system", "school") alone says nothing about the employer.
+            brand = toks[0]
+            if core and (core in toks or core.split("-")[0] == brand):
                 score += 70
-            hits = sum(1 for t in toks if f" {t} " in head)
-            if hits:
-                score += 60 + 5 * hits
-            elif any(f" {t} " in text for t in toks):
+                company_hit = True
+            if f" {brand} " in head:
+                score += 60 + 5 * sum(1 for t in toks if f" {t} " in head)
+                company_hit = True
+            elif f" {brand} " in text:
                 score += 40
+                company_hit = True
+        if not company_hit:
+            continue    # a matching title alone is never enough: many employers post the same title
         title = normalize_title(j.get("title") or "")
         # job titles like "Acme GmbH: Support Engineer" (some sources prefix the company)
         title = title.split("  ")[0]
@@ -371,6 +406,17 @@ def _fmt(iso: str) -> str:
         return datetime.fromisoformat(iso).astimezone().strftime("%d.%m.%Y")
     except ValueError:
         return iso[:10]
+
+
+_MEETING_URL = re.compile(r"https?://[^\s<>\"')\]]*(?:teams\.microsoft\.com|teams\.live\.com|zoom\.us|meet\.google\.com|"
+                          r"webex\.com|whereby\.com|gotomeeting|cronofy\.com|calendly\.com|bookings\.microsoft|"
+                          r"outlook\.office365\.com/owa/calendar|booking\.)[^\s<>\"')\]]*", re.I)
+
+
+def meeting_link(body: str) -> str | None:
+    """First video-call / booking link of an invitation (Teams, Zoom, Meet, Cronofy, Calendly …)."""
+    m = _MEETING_URL.search(strip_quoted(body))
+    return m.group(0).rstrip(".,;") if m else None
 
 
 def note_line(c: Classification, subject: str, received: str) -> str:
@@ -415,8 +461,15 @@ def receipt_identity(it: ReplyItem) -> tuple[str, str] | None:
 # the text; the employer falls back to the sender's display name ("Enpal Hiring Team" → "Enpal").
 _RECEIPT_CUE = re.compile(
     r"(thank(?:s| you) for (?:your )?appl|thanks for applying|vielen dank für (?:deine|ihre|dein|ihr) bewerbung|"
-    r"danke (?:dir )?für (?:deine|ihre) bewerbung|bewerbung (?:ist )?(?:bei uns )?(?:erfolgreich )?(?:eingegangen|eingetroffen|erhalten)|"
+    r"danke (?:dir )?für (?:deine|ihre) bewerbung|bewerbung (?:ist )?(?:bei uns )?(?:erfolgreich )?(?:eingegangen|eingetroffen|erhalten|angekommen|abgeschlossen)|"
     r"(?:deine|ihre) bewerbung (?:erfolgreich )?erhalten|erfolgreich erhalten|received your application|"
+    r"wir bedanken uns (?:für|über) (?:deine|ihre) (?:bewerbung|bewerbungsunterlagen|übersendung|zusendung)|"
+    r"bedanken uns (?:für|über) (?:die )?(?:übersendung|zusendung) (?:deiner|ihrer) bewerbungsunterlagen|"
+    r"bestätigen (?:wir |dir |ihnen )?(?:hiermit )?den eingang (?:deiner |ihrer )?bewerbung|"
+    r"eingang (?:deiner |ihrer )?bewerbung|"
+    r"(?:deine|ihre) bewerbung für die position bei .{1,100} erhalten|"
+    r"freuen uns, dass du dich .{0,80}beworben hast|dich bei uns zu bewerben|erfolgreich beworben|"
+    r"update zu (?:deiner|ihrer) bewerbung|(?:deine|ihre) bewerbung (?:bei|als)\b|"
     r"application (?:was |has been )?(?:successfully )?(?:received|submitted|sent)|eingangsbestätigung|"
     r"grazie per (?:aver )?(?:la tua |la sua )?candidatura|candidatura (?:ricevuta|inviata))", re.I)
 _TITLE_PATTERNS = [
@@ -440,8 +493,35 @@ _SENDER_NOISE = re.compile(
 _TALENT_SUBJECT = re.compile(r"(?:willkommen bei|passwort erstellen|bleib immer auf dem laufenden|stay in touch|welcome to)", re.I)
 
 
+_PERSON = re.compile(r"[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+){1,2}")
+_LOCAL_NOISE = {"jobs", "job", "karriere", "career", "careers", "recruiting", "hr", "bewerbung", "bewerbungen",
+                "noreply", "no", "reply", "candidate", "talent", "team", "mail", "mailbox", "info"}
+
+
+def _company_from_local(sender: str, display: str) -> str:
+    """ATS sender addresses carry the employer: openproject-gmbh-jobs@m.personio.de → Openproject GmbH,
+    hannes.memberspotgmbh@recruitee-mailbox.com → Memberspot GmbH."""
+    local = _addr(sender).split("@", 1)[0]
+    names = {w.lower() for w in re.split(r"\W+", display) if w}
+    parts = [p for p in re.split(r"[.\-_+]", local) if p and p.lower() not in _LOCAL_NOISE
+             and p.lower() not in names and not re.search(r"\d", p) and len(p) >= 3]
+    if not parts:
+        return ""
+    words = []
+    for p in parts:
+        m = re.fullmatch(r"([a-z]{3,})(gmbh|ag|se|kg)", p, re.I)
+        words += [m.group(1).capitalize(), m.group(2).upper() if m.group(2).lower() != "gmbh" else "GmbH"] if m else \
+                 (["GmbH"] if p.lower() == "gmbh" else [p.capitalize()])
+    return " ".join(words)
+
+
 def _company_from_sender(sender: str) -> str:
     name = re.sub(r"<[^>]*>", "", sender or "").replace('"', "").strip()
+    dom = _domain(_addr(sender))
+    if _PERSON.fullmatch(name) and dom and any(a in dom for a in ATS_DOMAINS):
+        from_local = _company_from_local(sender, name)
+        if from_local:
+            return from_local[:100]
     if " - " in name:       # "Elvira Sinani - Aira" → company after the dash
         name = name.split(" - ")[-1]
     name = _SENDER_NOISE.sub(" ", name)
@@ -457,6 +537,85 @@ def _clean_title(t: str) -> str:
     return t.strip(" \t\"'“”„-–|").rstrip(".,;:")[:160]
 
 
+def _subject_identity(subject: str) -> tuple[str, str]:
+    """Employer and role from the subject (only when the subject states them explicitly)."""
+    s = re.sub(r"\s+", " ", subject or "").strip()
+    s = re.sub(r"(?i)^(?:(?:aw|re|fwd|wg)|automatische antwort|automatic reply|eingangsbestätigung)\s*:\s*", "", s)
+    company = title = ""
+    # "50Hertz: Vielen Dank für Ihre Bewerbung | Operation Engineer Netzberechnung (w/m/d), 11370"
+    m = re.match(r"^([^:|]{2,60}):\s*(.+)$", s)
+    if m and re.search(r"(?i)\b(?:bewerbung|application|candidatura)\b", m.group(2)):
+        company = m.group(1).strip(" -–|.,;:")
+        rest = m.group(2)
+        if "|" in rest:
+            title = rest.split("|", 1)[1].strip(" -–|.,;:")
+    if not company and not title:
+        # "Deine Bewerbung bei BET Consulting GmbH als IT-Generalist (m/w/d)"
+        # "Ihre Bewerbung bei Projektron über JOIN (Technische Kundenbetreuung)"
+        # "Deine Bewerbung als IT-Support (w/m/d)" / "Deine Bewerbung / Your application"
+        m = re.match(r"(?i)^(?:deine[rm]?|ihre[rm]?|your|dein|ihr)\s+(?:bewerbung|application)\b(.*)$", s)
+        if m:
+            rest = m.group(1).strip()
+            if rest.startswith("/") or " / " in rest:
+                rest = rest.split("/", 1)[0].strip()
+            low = rest.lower()
+            if low.startswith(("bei ", "at ")):
+                rest = rest[3:].strip()
+                parts = re.split(r"(?i)\s+als\s+", rest, maxsplit=1)
+                head = parts[0].strip()
+                if len(parts) == 2 and parts[1].strip():
+                    title = title or parts[1].strip()
+                if " über " in head:
+                    head, tail = head.split(" über ", 1)
+                    pm = re.search(r"\(([^()]{3,100})\)\s*$", tail)
+                    if pm:
+                        title = title or pm.group(1).strip()
+                company = head.strip(" -–|.,;:")
+            elif low.startswith(("über ", "via ")):
+                pm = re.search(r"\(([^()]{3,100})\)\s*$", rest)
+                if pm:
+                    title = pm.group(1).strip()
+                rest2 = re.sub(r"^(?:über|via)\s+\S+\s*", "", rest, flags=re.I).strip()
+                if rest2:
+                    title = title or rest2
+            elif low.startswith("als "):
+                title = rest[4:].strip()
+            elif low.startswith("für "):
+                pass
+    if not company:
+        m = re.match(r"(?i)^wir haben ihre bewerbung für die position bei (.+?) erhalten[.!]?$", s)
+        if not m:
+            m = re.match(r"(?i)^(?:eingang\s+|erinnerung:\s*)?deine[r]? bewerbung für die position bei (.+)$", s)
+        if m:
+            company = m.group(1).strip(" -–|.,;:")
+    if title:
+        title = re.sub(r",\s*\d{4,6}\s*$", "", title).strip()
+        title = re.sub(r"(?i)^(?:deine|ihre|your)\s+", "", title).strip(" -–|.,;:")
+    return company, title
+
+
+_EMPLOYER_RX = re.compile(
+    r"([A-ZÄÖÜ][\w&.-]*(?:\s+[A-Za-zÄÖÜäöü0-9&.-]+){0,5}?\s+"
+    r"(?:GmbH|AG|SE|KG|e\.\s?V\.|Ltd\.?|Inc\.?))\s+"
+    r"(?:hat|prüft|bewertet|freut|möchte|sucht|stellt|ist|bietet)")
+
+
+def _body_employer(body: str) -> str:
+    m = _EMPLOYER_RX.search(body or "")
+    return m.group(1).strip() if m else ""
+
+
+_PORTAL_SENDERS = {"instaffo", "stepstone", "linkedin", "indeed", "myjobboard", "onlyfy", "personio", "join"}
+
+
+def _named_employer(it: ReplyItem) -> str:
+    """Real employer explicitly named in the body of a portal notification (Instaffo, StepStone …)."""
+    sender = _company_from_sender(it.sender)
+    if not sender or sender.lower() in _PORTAL_SENDERS:
+        return _body_employer(" ".join(strip_quoted(it.body).split()))
+    return ""
+
+
 def generic_receipt_identity(it: ReplyItem) -> tuple[str, str] | None:
     body = " ".join(strip_quoted(it.body).split())
     text = f"{it.subject}\n{body}"
@@ -470,10 +629,26 @@ def generic_receipt_identity(it: ReplyItem) -> tuple[str, str] | None:
         m = re.search(r"\b" + r"\s?".join(re.escape(ch) for ch in core) + r"\b", body, re.I)
         if m and " " in m.group(0):
             company = m.group(0).strip()
+    subject_company, subject_title = _subject_identity(it.subject)
+    if subject_company:
+        company = subject_company     # "Deine Bewerbung bei X" is authoritative, never a portal name
+    # Job portals such as Instaffo/MyJobboard name the real employer in the body ("Peak ACE AG hat sich …").
+    if not subject_company and (not company or company.lower() in _PORTAL_SENDERS):
+        body_company = _body_employer(body)
+        if body_company:
+            company = body_company
     for pat in _TITLE_PATTERNS:
         m = re.search(pat, " ".join(body.split()), re.I)
         if m:
-            return _clean_title(m.group(1)), (company or m.group(2).strip())
+            return _clean_title(m.group(1)), (subject_company or company or m.group(2).strip())
+    body_title = ""
+    tm = re.search(r"(?:deine|ihre|deiner|ihrer)\s+bewerbung\s+als\s+(.{2,160}?)(?:\s+und\s+|\s*[.!?,]|$)", body, re.I)
+    if tm:
+        body_title = _clean_title(tm.group(1))
+    if subject_title or body_title:
+        title = subject_title or body_title
+        if len(title) >= 3 and company:
+            return _clean_title(title), company
     if not company:
         return None
     for src in (it.subject, " ".join(body.split())):
@@ -484,23 +659,173 @@ def generic_receipt_identity(it: ReplyItem) -> tuple[str, str] | None:
     return UNKNOWN_TITLE, company
 
 
+_TITLE_STOP = {"m", "w", "d", "f", "in", "und", "der", "die", "das", "for", "the", "with", "and",
+               "von", "als", "bei", "full", "time", "teilzeit", "vollzeit"}
+
+
+def _company_matches(job_company: str, company: str) -> bool:
+    nj, nw = normalize_company(job_company or ""), normalize_company(company or "")
+    if not nj or not nw:
+        return False
+    return nj == nw or nj.startswith(nw + " ") or nw.startswith(nj + " ")
+
+
+def _title_matches(job_title: str, title: str) -> int:
+    if not title or title == UNKNOWN_TITLE:
+        return 0
+    nt, jt = normalize_title(title), normalize_title(job_title or "")
+    if not nt or not jt:
+        return 0
+    if nt == jt:
+        return 100
+    if jt.startswith(nt + " ") or nt.startswith(jt + " "):
+        return 80
+    if nt in jt or jt in nt:
+        return 70
+    toks = [w for w in nt.split() if w not in _TITLE_STOP and len(w) >= 3]
+    jtoks = {w for w in jt.split() if w not in _TITLE_STOP}
+    if toks and all(w in jtoks for w in toks):
+        return 65
+    if len(toks) >= 2:
+        overlap = sum(1 for w in toks if w in jtoks)
+        if overlap / len(toks) >= 0.6:
+            return 55
+    return 0
+
+
+def _job_rank(j: dict) -> tuple:
+    applied = j["status"] in ("beworben", "gespraech", "absage", "angebot") or bool(j.get("applied_date"))
+    return (1 if applied else 0, j.get("score") or 0, j.get("id") or 0)
+
+
 def receipt_job(db: Database, identity: tuple[str, str], received: str) -> dict | None:
     title, company = identity
-    candidates = [j for j in db.list_jobs(limit=100000)
-                  if normalize_title(j["title"]) == normalize_title(title)
-                  and (normalize_company(j["company"]) == normalize_company(company)
-                       or normalize_company(j["company"]).startswith(normalize_company(company) + " "))]
-    if len(candidates) == 1:
-        return candidates[0] if candidates[0].get("close_reason") != "duplikat" else None
-    if candidates:
-        return None
-    job = JobPosting(source="bewerbungsbestaetigung", source_id="", title=title, company=company)
+    jobs = [j for j in db.list_jobs(limit=100000)
+            if j.get("close_reason") != "duplikat" and _company_matches(j.get("company") or "", company)]
+    if jobs:
+        scored = [(sc, j) for j in jobs if (sc := _title_matches(j.get("title") or "", title)) > 0]
+        if scored:
+            scored.sort(key=lambda p: (p[0], _job_rank(p[1])), reverse=True)
+            return scored[0][1]
+        # No title in the mail (or only a partial one): attach to the company's applied job when
+        # unambiguous; otherwise fall back to a single posting of that company.
+        applied = [j for j in jobs if _job_rank(j)[0]]
+        if len(applied) == 1:
+            return applied[0]
+        if not title or title == UNKNOWN_TITLE:
+            if len(jobs) == 1:
+                return jobs[0]
+            if applied:
+                return sorted(applied, key=_job_rank, reverse=True)[0]
+    if title and title != UNKNOWN_TITLE:
+        pass
+    job = JobPosting(source="bewerbungsbestaetigung", source_id="", title=title or UNKNOWN_TITLE, company=company)
     job_id = db.insert_job(job, 0, {}, confirmed_at=received)
     if not job_id:
         with db.conn() as conn:
-            row = conn.execute("SELECT id FROM jobs WHERE dedup_key=?", (dedup_key(title, company),)).fetchone()
+            row = conn.execute("SELECT id FROM jobs WHERE dedup_key=?", (dedup_key(title or UNKNOWN_TITLE, company),)).fetchone()
         job_id = row["id"] if row else None
     return db.get_job(job_id) if job_id else None
+
+
+_NEWSLETTER = re.compile(r"^(?:news|newsletter|marketing|mailing|promo|offers?|deals|info-?mail)\b|mailchimp|"
+                         r"sendinblue|brevo|klaviyo", re.I)
+
+
+def is_newsletter(sender: str) -> bool:
+    """News/marketing mails (e.g. news@xing.com) are never an employer's answer."""
+    addr = _addr(sender)
+    return bool(_NEWSLETTER.search(addr.split("@", 1)[0]) or _NEWSLETTER.search(_domain(addr)))
+
+
+# Subjects of real answers about an application (marketing mails like "80 % aller Jobs …" are not).
+_APPLICATION_CONTEXT = re.compile(r"bewerb|application|candida|kennenlern|gespräch|interview|termin|einladung|"
+                                  r"invitation|teamscall|call\b|absage|rückmeldung|unterlagen|position|stelle", re.I)
+
+_LEGAL = re.compile(r"\b(?:GmbH|AG|SE|KG|e\.\s?V\.|gGmbH|Ltd\.?|Inc\.?|GbR|mbH|Group|Gruppe)\b")
+
+
+def response_employer(it: ReplyItem) -> str:
+    """Employer of a real answer (Einladung/Absage …) that matched no application:
+    "DIS AG | Danny G." → DIS AG, "Wilken Software Group <karriere@wilken.de>" → Wilken Software Group,
+    "Anja R. <karriere@netcom-cs.de>" → Netcom-cs (sender domain)."""
+    subject_company, _ = _subject_identity(it.subject)
+    if subject_company:
+        return subject_company[:100]
+    display = re.sub(r"<[^>]*>", "", it.sender or "").replace('"', "").strip()
+    parts = [p.strip() for p in re.split(r"\s+[|–-]\s+|\s*\(via [^)]*\)", display) if p and p.strip()]
+    for p in parts:
+        if _LEGAL.search(p):
+            return p[:100]
+    named = _named_employer(it) or _body_employer(" ".join(strip_quoted(it.body).split()))
+    if named:
+        return named[:100]
+    core = _core(_domain(_addr(it.sender)))
+    if core:
+        return core.capitalize()
+    cleaned = _company_from_sender(it.sender)
+    # a single remaining part without a person-like "First Last" shape is taken as company name
+    if cleaned and not re.fullmatch(r"[A-ZÄÖÜ][a-zäöüß]+ [A-ZÄÖÜ][a-zäöüß]+", cleaned):
+        return cleaned
+    return ""
+
+
+def employer_job(db: Database, it: ReplyItem, received: str) -> dict | None:
+    """Job of an employer that answered (by company name/domain); creates "(Stelle unbekannt)" if none."""
+    company = response_employer(it)
+    if not company:
+        return None
+    _, title = _subject_identity(it.subject)
+    core = _core(_domain(_addr(it.sender)))
+    if core and not any(_company_matches(j.get("company") or "", company) for j in db.list_jobs(limit=100000)):
+        # domain core may be the brand of a longer company name ("netcom-cs" → "Netcom Connected Services")
+        brand = core.split("-")[0]
+        for j in db.list_jobs(limit=100000):
+            toks = _tokens(j.get("company") or "")
+            if toks and toks[0] == brand and j.get("close_reason") != "duplikat":
+                company = j["company"]
+                break
+    return receipt_job(db, (title or UNKNOWN_TITLE, company), received)
+
+
+_MONTHS = {"januar": 1, "january": 1, "jan": 1, "februar": 2, "february": 2, "feb": 2, "märz": 3, "maerz": 3,
+           "march": 3, "april": 4, "apr": 4, "mai": 5, "may": 5, "juni": 6, "june": 6, "juli": 7, "july": 7,
+           "august": 8, "aug": 8, "september": 9, "sept": 9, "sep": 9, "oktober": 10, "october": 10, "okt": 10,
+           "oct": 10, "november": 11, "nov": 11, "dezember": 12, "december": 12, "dez": 12, "dec": 12}
+_DATE_NUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b")
+_DATE_TXT = re.compile(r"\b(\d{1,2})\.?\s+(" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?\s+(\d{4})\b", re.I)
+_TIME = re.compile(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*(uhr|h\b|\(|-|–|bis|am\b|pm\b|$|\s)", re.I)
+
+
+def interview_time(subject: str, body: str, received: str) -> str | None:
+    """Appointment of a confirmed interview ("Datum: Montag, den 21.12.2026 Uhrzeit: 10:00",
+    "Zeit Donnerstag, 7. Januar 2027 10:00 - 10:30") as local "YYYY-MM-DDTHH:MM"; None if unclear."""
+    text = " ".join(f"{subject}\n{strip_quoted(body)}".split())
+    try:
+        rec = datetime.fromisoformat(received).date()
+    except ValueError:
+        rec = datetime.now().date()
+    found = []
+    for m in list(_DATE_NUM.finditer(text)) + list(_DATE_TXT.finditer(text)):
+        try:
+            d, mo, y = int(m.group(1)), m.group(2), int(m.group(3))
+            mo = int(mo) if mo.isdigit() else _MONTHS[mo.lower()]
+            y = y + 2000 if y < 100 else y
+            day = datetime(y, mo, d).date()
+        except (ValueError, KeyError):
+            continue
+        if not (rec <= day <= rec.replace(year=rec.year + 1)):
+            continue
+        tm = _TIME.search(text, m.end(), m.end() + 80)
+        if tm:
+            hour = int(tm.group(1))
+            ampm = tm.group(3).lower()
+            if ampm == "pm" and hour < 12:
+                hour += 12
+            elif ampm == "am" and hour == 12:
+                hour = 0
+            found.append((m.start(), f"{day.isoformat()}T{hour:02d}:{tm.group(2)}"))
+    return sorted(found)[0][1] if found else None
 
 
 def record_replies(db: Database, items: list[ReplyItem]) -> dict:
@@ -522,12 +847,15 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
             continue
         c = classify(it.subject, it.body)
         received = _received(it)
-        if _TALENT_SUBJECT.match(it.subject or ""):
+        newsletter = is_newsletter(it.sender)
+        if _TALENT_SUBJECT.match(it.subject or "") or newsletter:
             c.kind, c.documents, c.questions = "sonstiges", [], []
         elif c.kind == "rueckfrage" and not c.requested and generic_receipt_identity(it):
             c.kind = "eingang"      # "Was kommt als Nächstes?" in an acknowledgement is not a question to us
         identity = receipt_identity(it)
-        if identity and c.kind in ("eingang", "sonstiges"):
+        if newsletter:
+            job = None
+        elif identity and c.kind in ("eingang", "sonstiges"):
             c.kind = "eingang"
             job = receipt_job(db, identity, received)
         elif _TALENT_SUBJECT.match(it.subject or ""):
@@ -542,13 +870,25 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
             job = matches[0] if len(matches) == 1 else None
         else:
             job = match_job(db, it, jobs, sent_domains)
-            gen = generic_receipt_identity(it) if job is not None and c.kind in ("eingang", "sonstiges") else None
-            if gen and not (set(_tokens(gen[1])) & set(_tokens(job["company"] or ""))) \
-                    and _domain(_addr(it.sender)) not in sent_domains.get(job["id"], set()):
-                job = None      # named employer differs from the matched job → do not mix up applications
-            if job is None and c.kind in ("eingang", "sonstiges") and (gen := generic_receipt_identity(it)):
-                identity, c.kind = gen, "eingang"
+            gen = generic_receipt_identity(it) if c.kind in ("absage", "einladung", "unterlagen", "eingang", "sonstiges") else None
+            if job is not None and gen:
+                # Only an employer named in the subject is authoritative; a sender display name
+                # ("Automatische Antwort", a person) must never undo a title/domain match.
+                named = _named_employer(it)
+                if named and not (set(_tokens(named)) & set(_tokens(job["company"] or ""))) \
+                        and not _company_matches(job["company"] or "", named):
+                    job = None      # named employer differs from the matched job → do not mix up applications
+            if job is None and gen:
+                identity = gen
+                if c.kind == "sonstiges":
+                    c.kind = "eingang"
                 job = receipt_job(db, identity, received)
+            if job is None and c.kind in ("absage", "einladung", "unterlagen") and _APPLICATION_CONTEXT.search(it.subject or ""):
+                # A real answer (Einladung, Absage …) must never get lost: attach it to the employer,
+                # even if the application was made on a portal and never marked in the tracker.
+                job = employer_job(db, it, received)
+                if job is not None:
+                    identity = (job.get("title") or UNKNOWN_TITLE, job.get("company") or "")
         kinds[c.kind] += 1
         db.insert_reply(message_id=mid, job_id=job["id"] if job else None, received_at=received,
                         sender=(it.sender or "")[:300], subject=(it.subject or "")[:300], kind=c.kind,
@@ -562,8 +902,12 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
         fields: dict = {}
         # Notes only for real answers; acknowledgements stay in the timeline (job_replies).
         line = note_line(c, it.subject, received) if c.kind in RESPONSE_KINDS else ""
+        if line and c.kind == "einladung":
+            link = meeting_link(it.body)
+            if link:
+                line += f"\n🔗 Link: {link}"
         notes = (job.get("notes") or "").rstrip()
-        if line and line not in notes:
+        if line and line.split("\n")[0] not in notes:
             fields["notes"] = (notes + "\n" if notes else "") + line
         if c.kind != "eingang" and c.kind != "sonstiges" and (job.get("reply_at") or "") <= received:
             fields["reply_kind"] = c.kind
@@ -574,6 +918,10 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
             fields["docs_requested"] = ", ".join(dict.fromkeys(open_ + c.requested))
         elif c.kind == "absage" or (c.kind == "einladung" and answers_our_mail(it.body)):
             fields["docs_requested"] = None
+        if c.kind == "einladung":
+            when = interview_time(it.subject, it.body, received)
+            if when and (job.get("interview_at") or "") != when:
+                fields["interview_at"] = when
         # Status: only forward, and never over a change the user made after this mail.
         user_later = (job.get("status_updated_at") or "") > received
         if identity and job["status"] == "neu" and not db.status_history(job["id"]):

@@ -395,21 +395,6 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             return _back(back, job_id, anchor="tracker", err=f"Ungültiger Wert: {exc}")
         return _back(back, job_id, anchor="tracker", msg="saved")
 
-    @app.post("/jobs/{job_id}/follow-up")
-    def follow_up(job_id: int, action: str = Form("done"), days: int = Form(tracker.FOLLOW_UP_DAYS), back: str = Form("tracker")):
-        """"Nachfassen": done = note + next reminder in `days`; snooze = only move the reminder."""
-        job = db.get_job(job_id)
-        if not job:
-            raise HTTPException(404)
-        days = max(1, min(days, 90))
-        due = (date.today() + timedelta(days=days)).isoformat()
-        kwargs: dict = {"follow_up_at": due}
-        if action == "done":
-            line = f"Nachgefasst am {date.today().strftime('%d.%m.%Y')}."
-            kwargs["notes"] = ((job.get("notes") or "").rstrip() + "\n" + line).strip()
-        actions.update_tracker(db, job, **kwargs)
-        return _back(back, job_id, anchor="tracker", msg="followup_done" if action == "done" else "followup_snoozed")
-
     @app.get("/tracker", response_class=HTMLResponse)
     def tracker_page(request: Request):
         q = (request.query_params.get("q") or "").strip()

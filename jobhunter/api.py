@@ -347,8 +347,8 @@ def build_api_router(settings: Settings, db: Database, t) -> APIRouter:
     @router.get("/jobs")
     def list_jobs(status: str | None = None, min_score: int | None = Query(None, ge=0, le=100),
                   source: str | None = None, since: str | None = None, q: str | None = None,
-                  view: str | None = None, limit: int = Query(500, ge=1, le=5000)):
-        if status and status != "aktiv" and status not in STATUSES:
+                  view: str | None = None, limit: int = Query(500, ge=1, le=50000)):
+        if status and status not in ("aktiv", "app") and status not in STATUSES:
             raise HTTPException(422, "unknown status")
         if view and view not in VIEWS:
             raise HTTPException(422, f"unknown view (one of {', '.join(VIEWS)})")

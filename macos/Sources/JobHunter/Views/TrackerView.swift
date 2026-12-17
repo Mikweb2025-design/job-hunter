@@ -27,7 +27,6 @@ struct TrackerView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 12, alignment: .top)],
                           alignment: .leading, spacing: 12) {
                     requests(Tracker.actionNeeded(jobs), metrics)
-                    followUps(Tracker.followUps(jobs))
                     interviews(Tracker.upcomingInterviews(jobs))
                 }
                 kanbanHeader

@@ -60,6 +60,12 @@ def test_list_jobs_sorted_and_shape(ctx):
     assert "description" not in item and "letter" not in item  # list stays light
 
 
+def test_list_jobs_accepts_large_limit_for_tracker(ctx):
+    client, _, _ = ctx
+    r = client.get("/api/v1/jobs?limit=20000")
+    assert r.status_code == 200 and r.json()["count"] == 5
+
+
 def test_list_jobs_filters(ctx):
     client, db, _ = ctx
     top = db.list_jobs()[0]

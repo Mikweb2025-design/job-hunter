@@ -35,7 +35,7 @@
     <a class="vtab {% if active_view == 'recent' %}active{% endif %}" href="{{ base }}/?view=recent" {% if active_view == 'recent' %}aria-current="page"{% endif %}>Neu <span class="count">{{ vc.recent }}</span></a>
     <a class="vtab {% if active_view == 'auto' %}active{% endif %}" href="{{ base }}/?view=auto" {% if active_view == 'auto' %}aria-current="page"{% endif %}>✉ Automatisch <span class="count">{{ vc.auto }}</span></a>
     <a class="vtab {% if active_view == 'manual' %}active{% endif %}" href="{{ base }}/?view=manual" {% if active_view == 'manual' %}aria-current="page"{% endif %}>🖐 Manuell <span class="count">{{ vc.manual }}</span></a>
-    <a class="vtab {% if active_view == 'tracker' %}active{% endif %}" href="{{ base }}/tracker" {% if active_view == 'tracker' %}aria-current="page"{% endif %}>📊 Tracker{% if vc.follow_ups %} <span class="count due" title="Nachfassen fällig">{{ vc.follow_ups }}</span>{% endif %}</a>
+    <a class="vtab {% if active_view == 'tracker' %}active{% endif %}" href="{{ base }}/tracker" {% if active_view == 'tracker' %}aria-current="page"{% endif %}>📊 Tracker</a>
     <a class="vtab {% if active_view == 'outbox' %}active{% endif %}" href="{{ base }}/outbox" {% if active_view == 'outbox' %}aria-current="page"{% endif %}>📤 {{ t('outbox') }}</a>
     <a class="vtab {% if active_view == 'profile' %}active{% endif %}" href="{{ base }}/profile" {% if active_view == 'profile' %}aria-current="page"{% endif %}>⚙️ Profil</a>
     <span class="vsep" aria-hidden="true"></span>

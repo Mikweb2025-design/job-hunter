@@ -297,7 +297,7 @@ def test_rueckfrage_counts_as_rueckmeldung_in_tracker(ctx):
     assert k["waiting"] == 1 and k["avg_days_to_answer"] == 18.0
     assert [x["id"] for x in tr["action_needed"]] == [j["id"]]
     # open requests: no "Nachfassen" for this one, only for the other (20 days without answer)
-    assert [x["company"] for x in tr["follow_ups"]] == ["Other GmbH"]
+    assert tr["follow_ups"] == []  # Nachfassen removed
     card = next(x for col in tr["columns"] for x in col["cards"] if x["id"] == j["id"])
     assert card["next_step"].startswith("Nachreichen / beantworten: Arbeitszeugnisse")
     rp = tr["replies"]
@@ -460,3 +460,194 @@ def test_receipt_company_spelling_from_text_when_sender_is_bare_domain():
         "Hallo Daniele, vielen Dank für die Zusendung deiner Unterlagen und dem Interesse an einer Tätigkeit bei der BIO COMPANY! "
         "Wir haben deine Bewerbung erhalten und melden uns."))
     assert got == ("IT-Support (w/m/d) in Vollzeit", "BIO COMPANY")
+
+
+def test_aira_absage_with_wording_nicht_weiterzuruehren_is_absage():
+    c = replies.classify(
+        "AIRA | Update zu deiner Bewerbung",
+        "Hallo Daniele, nach sorgfältiger Prüfung deiner Bewerbung und Abwägung aller Eindrücke haben wir uns "
+        "dazu entschieden, den Bewerbungsprozess mit dir leider nicht weiterzuführen. Viele Grüße Elvira Sinani")
+    assert c.kind == "absage"
+
+
+def test_instaffo_peak_ace_absage_identity():
+    it = item("instaffo", "Instaffo <notifications@app.instaffo.com>",
+              "Update zu deiner Bewerbung als IT Systemadministrator (m/w/d)",
+              "Diese Jobs passen besser zu deinem Profil Hey Daniele, Peak ACE AG hat sich für andere Talente für die "
+              "Position als IT Systemadministrator (m/w/d) entschieden. Aber das ist kein Grund zur Sorge.")
+    assert replies.classify(it.subject, it.body).kind == "absage"
+    assert replies.generic_receipt_identity(it) == ("IT Systemadministrator (m/w/d)", "Peak ACE AG")
+
+
+@pytest.mark.parametrize("sender,subject,body,company,title", [
+    ("Elvira Sinani - Aira <e@airahome.teamtailor-mail.com>", "Deine Bewerbung bei Aira",
+     "Vielen Dank, dass du dich für die Stelle als Claims Manager (m/w/d) bei Aira beworben hast.",
+     "Aira", "Claims Manager (m/w/d)"),
+    ("Elena Günther <jobs@univention.de>", "Deine Bewerbung bei Univention / Your application at Univention",
+     "vielen Dank für die Zusendung deiner Bewerbung als Support Engineer Linux & Kubernetes (m/w/d).",
+     "Univention", "Support Engineer Linux & Kubernetes (m/w/d)"),
+    ("noreply@myjobboard.de", "Deine Bewerbung bei BET Consulting GmbH als IT-Generalist (m/w/d) Software, Automatisierung & KI",
+     "Deine Bewerbung ist bei uns angekommen. Das Recruitingteam der BET Consulting GmbH",
+     "BET Consulting GmbH", "IT-Generalist (m/w/d) Software, Automatisierung & KI"),
+    ("Robert Eiffler <robert@leicht.digital>", "Deine Bewerbung bei Leicht Digital",
+     "vielen Dank für deine Bewerbung und dein Interesse an der Arbeit von Leicht Digital. Leider müssen wir dir "
+     "mitteilen, dass wir dich nicht berücksichtigen werden.", "Leicht Digital", None),
+    ("Recruiting Elia Group <jobs@elia.be>",
+     "50Hertz: Vielen Dank für Ihre Bewerbung | Operation Engineer Netzberechnung (w/m/d), 11370",
+     "vielen Dank für Ihre Bewerbung und Ihr Interesse.", "50Hertz", "Operation Engineer Netzberechnung (w/m/d)"),
+    ("Projektron Jobs <job@projektron.de>", "Ihre Bewerbung bei Projektron über JOIN (Technische Kundenbetreuung)",
+     "vielen Dank für Ihre Bewerbung. Bitte schicken Sie uns noch folgende Unterlagen: Arbeitszeugnis.",
+     "Projektron", "Technische Kundenbetreuung"),
+    ("Bewerbung <Bewerbung@biocompany.de>", "Deine Bewerbung als IT-Support (w/m/d)",
+     "wir bedanken uns für die Übersendung deiner Bewerbungsunterlagen bei der BIO COMPANY. Leider müssen wir "
+     "dir mitteilen, dass die Position besetzt wurde.", "BIO COMPANY", "IT-Support (w/m/d)"),
+])
+def test_subject_company_and_50hertz_projektron_identity(sender, subject, body, company, title):
+    got = replies.generic_receipt_identity(item("x", sender, subject, body))
+    assert got is not None and got[1] == company
+    if title:
+        assert got[0] == title
+    else:
+        assert got[0] == replies.UNKNOWN_TITLE
+
+
+def test_receipts_attach_to_existing_jobs_by_company_and_fuzzy_title(ctx):
+    _, _, db = ctx
+    leicht = add_job(db, title="IT-Supporter:in für Non-Profits (m/w/d)", company="Leicht Digital GmbH", status="neu")
+    bio = add_job(db, title="IT-Support (w/m/d) in Vollzeit", company="BIO COMPANY SE", status="beworben")
+    hz = add_job(db, title="Operation Engineer Netzberechnung (w/m/d)", company="50Hertz Transmission GmbH", status="neu")
+    projektron = add_job(db, title="IT Support / Technische Kundenbetreuung", company="Projektron GmbH", status="beworben")
+    drk1 = add_job(db, title="IT-Spezialist Support / Helpdesk (m/w/d) Berlin",
+                   company="DRK-Blutspendedienst Nord-Ost gemeinnützige GmbH", status="neu")
+    items = [
+        item("l", "Robert Eiffler <robert@leicht.digital>", "Deine Bewerbung bei Leicht Digital",
+             "Leider müssen wir dir mitteilen, dass wir dich im weiteren Bewerbungsprozess nicht berücksichtigen werden."),
+        item("b", "Bewerbung <Bewerbung@biocompany.de>", "Deine Bewerbung als IT-Support (w/m/d)",
+             "Leider müssen wir dir mitteilen, dass die von dir gewünschte Position bereits besetzt wurde. "
+             "Wir bedanken uns für die Übersendung deiner Bewerbungsunterlagen und dein Interesse an einer "
+             "Mitarbeit bei der BIO COMPANY."),
+        item("h", "Recruiting Elia Group <jobs@elia.be>",
+             "50Hertz: Vielen Dank für Ihre Bewerbung | Operation Engineer Netzberechnung (w/m/d), 11370",
+             "vielen Dank für Ihre Bewerbung und Ihr Interesse."),
+        item("p", "Projektron Jobs <job@projektron.de>",
+             "Ihre Bewerbung bei Projektron über JOIN (Technische Kundenbetreuung)",
+             "vielen Dank für Ihre Bewerbung. Bitte schicken Sie uns noch folgende Unterlagen: Arbeitszeugnis."),
+        item("d", "DRK-Blutspendedienst Nord-Ost <support@talentsconnect.com>", "Bewerbung eingereicht",
+             "Bestätigung deiner Bewerbung. vielen Dank für deine Bewerbung als „IT-Spezialist Support / Helpdesk (m/w/d) Berlin“. "
+             "Wir bestätigen dir hiermit den Eingang deiner Bewerbung."),
+    ]
+    out = replies.record_replies(db, items)
+    assert out["matched"] == [leicht["id"], bio["id"], hz["id"], projektron["id"], drk1["id"]]
+    assert db.get_job(leicht["id"])["status"] == "absage"
+    assert db.get_job(drk1["id"])["status"] == "beworben"
+    assert "Arbeitszeugnisse" in (db.get_job(projektron["id"])["docs_requested"] or "")
+
+
+def test_sender_display_noise_does_not_unmatch_a_title_match(ctx):
+    _, _, db = ctx
+    job = add_job(db, title="Technical Support m/w/d PV-Systems", company="Krannich Solar GmbH & Co. KG",
+                  status="beworben", email="jobs@krannich-solar.com")
+    out = replies.record_replies(db, [item(
+        "n", "Automatische Antwort <noreply@krannich-solar.com>", "Eingangsbestätigung",
+        "Vielen Dank für Ihre Bewerbung. Wir bestätigen den Eingang Ihrer Bewerbung.")])
+    assert out["matched"] == [job["id"]] and out["unmatched"] == 0
+
+
+# --- 17.12.2026: real mails that were missed (anonymized) -------------------------------------
+
+ABSAGE_ZUSAGE = """Hallo Daniele, herzlichen Dank für deine Bewerbung um die von uns angebotene Stelle.
+Die damit verbundenen Entscheidungen haben wir uns nicht leicht gemacht. Vor diesem Hintergrund bedauern wir es sehr,
+dir an dieser Stelle keine Zusage machen zu können. Daran ist kein Wert- oder sonstiges Urteil dir gegenüber gebunden."""
+ABSAGE_BETRACHT = """Hallo Daniele, vielen Dank, dass Sie sich die Zeit genommen haben, sich auf die Position zu bewerben.
+Nach sorgfältiger Prüfung müssen wir Ihnen leider mitteilen, dass wir Ihre Bewerbung derzeit nicht in Betracht ziehen können."""
+ABSAGE_EN = """Dear Daniele, We appreciate your interest and the time you invested in applying for the position.
+After careful consideration, we have decided to move forward with other candidates whose profiles currently align more closely."""
+EINLADUNG_TERMIN = """Hi Daniele, danke für deine Rückmeldung. Wir freuen uns sehr darauf, dich bald im virtuellen Gespräch via MS Teams
+zu treffen. Gesprächsdaten: Datum: Montag, den 21.12.2026 Uhrzeit: 10:00 (Europe/Berlin) Uhr Einwahllink: https://teams.microsoft.com/l/x"""
+BOOKING = """Beispiel AG | Max Muster Hallo Daniele Michelin Ihre Buchung wurde bestätigt. Bookings-Details Dienstname Video - Kennenlernen
+Erstgespräch Mit Max Muster Zeit Donnerstag, 7. Januar 2027 10:00 - 10:30 (UTC+01:00) Amsterdam, Berlin Ort Microsoft Teams-Besprechung"""
+
+
+@pytest.mark.parametrize("body", [ABSAGE_ZUSAGE, ABSAGE_BETRACHT, ABSAGE_EN])
+def test_more_absage_phrasings(body):
+    assert classify("Deine Bewerbung als Linux System Engineer", body).kind == "absage"
+
+
+def test_geduld_is_eingang():
+    body = "Wir nehmen uns gerne die Zeit, die Unterlagen sorgfältig zu prüfen. Daher bitten wir noch um ein klein wenig Geduld."
+    assert classify("Bewerbung auf die Position Support", body).kind == "eingang"
+
+
+def test_interview_time_formats():
+    assert replies.interview_time("Unser Termin zum Kennenlernen", EINLADUNG_TERMIN, "2026-12-17T06:48:59+00:00") == "2026-12-21T10:00"
+    assert replies.interview_time("Bestätigt: Video - Kennenlernen", BOOKING, "2026-12-16T14:08:57+00:00") == "2027-01-07T10:00"
+    subj = "Einladung: Daniele Michelin and Erika Muster - Fr 18. Dez. 2026 2:15PM - 2:45PM (MEZ) (info@example.com)"
+    assert replies.interview_time(subj, "", "2026-12-15T13:32:15+00:00") == "2026-12-18T14:15"
+    assert classify(subj, "Kalendereintrag").kind == "einladung"
+
+
+def test_unmatched_einladung_creates_tracked_job_with_interview(ctx):
+    _, _, db = ctx
+    add_job(db, title="Support Consultant", company="Beispiel Software Group", status="zu_weit")
+    add_job(db, title="Software Support", company="Beispiel Software Group", status="zu_weit")
+    out = replies.record_replies(db, [item("<w@x>", "Beispiel Software Group <karriere@beispiel.de>",
+                                           "Unser Termin zum Kennenlernen", EINLADUNG_TERMIN)])
+    assert out["kinds"] == {"einladung": 1} and len(out["matched"]) == 1
+    job = db.get_job(out["matched"][0])
+    assert job["status"] == "gespraech" and job["interview_at"] == "2026-12-21T10:00"
+    assert job["company"] == "Beispiel Software Group"
+
+
+def test_title_or_secondary_word_alone_does_not_match_other_employer(ctx):
+    _, _, db = ctx
+    j = add_job(db, title="IT Specialist Standortservice", company="DACHSER System", status="beworben")
+    out = replies.record_replies(db, [item("<b@x>", "Andere GmbH <bewerbung@concludis.de>",
+                                           "Eingangsbestätigung Ihrer Bewerbung als System Engineer Backup",
+                                           "Vielen Dank für Ihre Bewerbung als System Engineer Backup bei der Andere GmbH.")])
+    assert j["id"] not in out["matched"]
+    assert db.get_job(j["id"])["status"] == "beworben"
+
+
+def test_newsletter_is_never_a_reply(ctx):
+    _, _, db = ctx
+    add_job(db, title="Support", company="XING", status="beworben")
+    out = replies.record_replies(db, [item("<n@x>", "XING News <news@xing.com>", "Gehälter, Streiks & EZB",
+                                           "Können Sie uns sagen, was Sie verdienen möchten?")])
+    assert out["matched"] == [] and out["kinds"] == {"sonstiges": 1}
+
+
+def test_api_app_working_set(ctx):
+    c, _, db = ctx
+    old = add_job(db, title="Alt", company="A")
+    tracked = add_job(db, title="Beworben alt", company="B", status="beworben")
+    fresh = add_job(db, title="Frisch", company="C")
+    with db.conn() as conn:
+        conn.execute("UPDATE jobs SET fetched_at='2026-01-01T00:00:00+00:00', score=10 WHERE id IN (?,?)", (old["id"], tracked["id"]))
+    ids = {j["id"] for j in c.get("/api/v1/jobs?status=app&limit=20000", auth=AUTH).json()["items"]}
+    assert ids == {tracked["id"], fresh["id"]}
+
+
+def test_rueckfrage_inside_thanks_and_company_from_ats_address():
+    body = ("Lieber Daniele, vielen Dank für deine Bewerbung. In Bezug auf deine Bewerbung habe ich noch eine kurze Rückfrage: "
+            "Da eine Anstellung nicht zu 100 % remote möglich ist, wollte ich dich daher fragen, ob du grundsätzlich umzugsbereit wärst.")
+    assert classify("Beispiel | Rückfrage zu deiner Bewerbung", body).kind == "rueckfrage"
+    assert replies._company_from_sender("Erika Muster <beispiel-gmbh-jobs@m.personio.de>") == "Beispiel GmbH"
+    assert replies._company_from_sender("Max Muster <max.musterfirmagmbh@recruitee-mailbox.com>") == "Musterfirma GmbH"
+    assert replies._company_from_sender("Beispiel GmbH <karriere@beispiel.de>") == "Beispiel GmbH"
+
+
+def test_marketing_absage_like_mail_creates_no_job(ctx):
+    _, _, db = ctx
+    out = replies.record_replies(db, [item("<m@x>", "Jobportal <hello@jobportal.de>", "80 % aller Jobs werden nie ausgeschrieben",
+                                           "Leider müssen wir dir mitteilen, dass viele Stellen nie ausgeschrieben werden.")])
+    assert out["matched"] == []
+
+
+def test_invitation_note_carries_meeting_link(ctx):
+    _, _, db = ctx
+    j = add_job(db, title="Support Consultant", company="Beispiel Software Group", status="beworben")
+    body = ("Hi Daniele, danke für deine Rückmeldung. Gesprächsdaten: Datum: Montag, den 21.12.2026 Uhrzeit: 10:00 Uhr "
+            "Einwahllink: https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=1 Deine Gesprächspartner: Erika")
+    replies.record_replies(db, [item("<l@x>", "Beispiel Software Group <karriere@beispiel.de>", "Unser Termin zum Kennenlernen", body)])
+    notes = db.get_job(j["id"])["notes"]
+    assert "🔗 Link: https://teams.microsoft.com/l/meetup-join/" in notes and "📅" in notes

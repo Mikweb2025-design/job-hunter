@@ -194,7 +194,12 @@ public enum Tracker {
         return days(from: max(applied, replyDay(job) ?? applied), to: now) > 21
     }
 
+    /// "Nachfassen" was removed (17.12.2026, like the server): never due.
     public static func followUpDue(_ job: JobSummary, now: Date = .now) -> Bool {
+        return false
+    }
+
+    static func legacyFollowUpDue(_ job: JobSummary, now: Date = .now) -> Bool {
         guard job.status == .beworben, openRequests(job).isEmpty, let from = followUpFrom(job) else { return false }
         return calendar.startOfDay(for: from) <= calendar.startOfDay(for: now)
     }
@@ -210,11 +215,6 @@ public enum Tracker {
             return "Nachreichen / beantworten: " + openRequests(job).joined(separator: ", ")
         case .beworben:
             if replyKind(job) == .rueckfrage { return "Rückfrage der Firma beantwortet? Dann auf Antwort warten" }
-            if followUpDue(job, now: now) {
-                if let d = daysSinceApplied(job, now: now) { return "Nachfassen – seit \(d) Tagen keine Antwort" }
-                return "Nachfassen"
-            }
-            if let fu = followUpFrom(job) { return "Auf Antwort warten (Nachfassen ab \(fmtDay(fu)))" }
             return "Auf Antwort warten"
         case .gespraech:
             guard let it = interviewDate(job.interviewAt) else { return "Gesprächstermin eintragen" }

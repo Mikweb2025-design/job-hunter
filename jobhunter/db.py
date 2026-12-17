@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -281,6 +281,11 @@ class Database:
         where, args = [], []
         if status == "aktiv":
             where.append("status NOT IN ('absage','zu_weit')")
+        elif status == "app":
+            # Mac app working set: every tracked application + postings of the last 21 days + strong
+            # older ones (old untouched postings only made the app slow: 5000+ jobs, 20 MB cache).
+            where.append("(status NOT IN ('neu','zu_weit') OR fetched_at >= ? OR (status='neu' AND score>=60))")
+            args.append((datetime.now(timezone.utc) - timedelta(days=21)).isoformat(timespec="seconds"))
         elif status:
             where.append("status=?"); args.append(status)
         if min_score is not None:

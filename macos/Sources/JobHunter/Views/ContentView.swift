@@ -10,13 +10,15 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.sidebarSelection == .tracker {
+            if model.sidebarSelection == .tracker || model.sidebarSelection == .interviews {
                 // Tracker: sidebar + full-width Kanban; the selected job opens in an inspector.
                 NavigationSplitView(columnVisibility: $columns) {
                     SidebarView()
                         .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
                 } detail: {
-                    TrackerView()
+                    Group {
+                        if model.sidebarSelection == .interviews { InterviewsView() } else { TrackerView() }
+                    }
                         .safeAreaInset(edge: .top, spacing: 0) { banners }
                         .inspector(isPresented: Binding(get: { model.selectedJobID != nil },
                                                         set: { if !$0 { model.selectedJobID = nil } })) {

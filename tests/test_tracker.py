@@ -162,15 +162,12 @@ def test_tracker_columns_kpis_followups_interviews(ctx):
     assert k["responses"] == 2 and k["response_rate"] == 40
     assert k["interviews"] == 1 and k["offers"] == 0 and k["waiting"] == 3
     assert k["avg_days_to_answer"] == 6.0  # talk: 10-4 = 6, absage: 8-2 = 6
-    assert [f["id"] for f in t["follow_ups"]] == [waiting["id"]]
-    draft = t["follow_ups"][0]["draft"]
-    assert draft["subject"] == "Nachfrage zu meiner Bewerbung als Wartet"
-    assert "Daniele Michelin" in draft["body"] and "beworben" in draft["body"]
+    assert t["follow_ups"] == []  # Nachfassen removed
     assert [i["id"] for i in t["interviews"]] == [talk["id"]]
     mail_card = next(c for c in cols["beworben"]["cards"] if c["id"] == mail["id"])
     assert mail_card["channel"]["kind"] == "email" and mail_card["channel"]["label"].startswith("✉ E-Mail gesendet am")
     wait_card = next(c for c in cols["beworben"]["cards"] if c["id"] == waiting["id"])
-    assert wait_card["follow_up_due"] and wait_card["next_step"].startswith("Nachfassen") and wait_card["days_since_applied"] == 20
+    assert not wait_card["follow_up_due"] and wait_card["next_step"] == "Auf Antwort warten" and wait_card["days_since_applied"] == 20
     assert wait_card["channel"]["kind"] == "manual"
     assert sum(w["applications"] for w in t["weekly"]) >= 4 and len(t["weekly"]) == 12
     assert t["by_source"][0]["applications"] == 5
@@ -178,13 +175,11 @@ def test_tracker_columns_kpis_followups_interviews(ctx):
     assert t["funnel"][0]["value"] == 8 and new["id"] and far["id"]
 
 
-def test_follow_up_date_overrides_14_days(ctx):
+def test_follow_up_never_due(ctx):
     _, _, db = ctx
     j = add_job(db)
-    db.update_job(j["id"], status="beworben", applied_date=days_ago(30), follow_up_at=(date.today() + timedelta(days=3)).isoformat())
-    assert _build(db)["follow_ups"] == []
-    db.update_job(j["id"], follow_up_at=days_ago(0))
-    assert len(_build(db)["follow_ups"]) == 1
+    db.update_job(j["id"], status="beworben", applied_date=days_ago(30), follow_up_at=days_ago(0))
+    assert _build(db)["follow_ups"] == []   # "Nachfassen" removed
 
 
 def test_tracker_api(ctx):
@@ -232,13 +227,8 @@ def test_tracker_page_and_followup_actions(ctx):
     html = c.get("/tracker").text
     for label in ("Neu", "Interessant", "Beworben", "Gespräch", "Angebot", "Absage", "Zu weit"):
         assert f"<span>{label}</span>" in html
-    assert "Nachfass-Job" in html and "mailto:" in html and "Entwurf öffnen" in html
-    r = c.post(f"/jobs/{j['id']}/follow-up", data={"action": "done"}, follow_redirects=False)
-    assert r.status_code == 303 and "/tracker" in r.headers["location"]
-    job = db.get_job(j["id"])
-    assert "Nachgefasst am" in job["notes"] and job["follow_up_at"] == (date.today() + timedelta(days=tracker.FOLLOW_UP_DAYS)).isoformat()
-    c.post(f"/jobs/{j['id']}/follow-up", data={"action": "snooze", "days": "7"})
-    assert db.get_job(j["id"])["follow_up_at"] == (date.today() + timedelta(days=7)).isoformat()
+    assert "Nachfass-Job" in html and "Entwurf öffnen" not in html and "Nachfassen" not in html
+    assert c.post(f'/jobs/{j["id"]}/follow-up', data={"action": "done"}).status_code in (404, 405)
 
 
 def test_detail_page_tracker_form_and_timeline(ctx):

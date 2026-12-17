@@ -157,7 +157,7 @@ def _run(settings: Settings, db: Database, sources: list[Source] | None, notify:
         top = db.unnotified(settings.notify_min_score, settings.notify_max_items)
         from . import tracker  # local import: tracker -> views -> outbox
         sent, today = tracker.real_sends(db), date.today()
-        due = [j for j in db.list_jobs(status="beworben", limit=100000) if tracker.follow_up_due(j, sent, today)]
+        due: list[dict] = []   # "Nachfassen" removed
         if (top or due) and send_telegram(settings.telegram_token, settings.telegram_chat_id,
                                           format_message(top, _public_url(), due)):
             db.mark_notified([j["id"] for j in top])

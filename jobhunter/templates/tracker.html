@@ -32,7 +32,6 @@
   <div class="tile"><span class="big">{{ k.interviews }}</span><span class="small muted">Gespräche</span></div>
   <div class="tile"><span class="big">{{ k.offers }}</span><span class="small muted">Angebote</span></div>
   <div class="tile"><span class="big">{{ k.avg_days_to_answer if k.avg_days_to_answer is not none else '–' }}</span><span class="small muted">Ø Tage bis Antwort</span></div>
-  <div class="tile {% if tr.follow_ups %}warn{% endif %}"><span class="big">{{ tr.follow_ups|length }}</span><span class="small muted">Nachfassen fällig</span></div>
 </section>
 
 <div class="tr-grid">
@@ -125,26 +124,6 @@
 </div>
 
 <div class="tr-grid two">
-  <section class="card" id="followups">
-    <h2>Nachfassen <span class="small muted">(beworben, ≥ {{ k.follow_up_days }} Tage ohne Antwort oder Erinnerung fällig)</span></h2>
-    {% if tr.follow_ups %}
-    <ul class="plain fulist">
-      {% for c in tr.follow_ups %}
-      <li class="kb-item">
-        <a class="kb-open" href="{{ base }}/jobs/{{ c.id }}?back=tracker">{{ c.title }}</a> <span class="muted small">{{ c.company or '' }}</span>
-        <div class="small muted">{% if c.channel %}{{ c.channel.label }}{% endif %}{% if c.days_since_applied is not none %} · vor {{ c.days_since_applied }} Tagen{% endif %}</div>
-        <div class="row">
-          <a class="button" href="mailto:{{ c.draft.to }}?subject={{ c.draft.subject|urlencode }}&amp;body={{ c.draft.body|urlencode }}" title="Öffnet nur einen Entwurf in deinem Mailprogramm – nichts wird automatisch gesendet">✉ Entwurf öffnen</a>
-          <button type="button" class="ghost" data-copy="#fu-{{ c.id }}">Text kopieren</button>
-          <form method="post" action="{{ base }}/jobs/{{ c.id }}/follow-up"><input type="hidden" name="action" value="done"><button type="submit" class="ghost" title="Notiz „Nachgefasst am …“ + nächste Erinnerung in {{ FOLLOW_UP_DAYS }} Tagen">Erledigt</button></form>
-          <form method="post" action="{{ base }}/jobs/{{ c.id }}/follow-up"><input type="hidden" name="action" value="snooze"><input type="hidden" name="days" value="7"><button type="submit" class="ghost">+7 Tage</button></form>
-        </div>
-        <textarea id="fu-{{ c.id }}" hidden readonly>{{ c.draft.body }}</textarea>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="small muted">Nichts fällig. Bewerbungen ohne Antwort erscheinen hier nach {{ k.follow_up_days }} Tagen.</p>{% endif %}
-  </section>
 
   <section class="card" id="interviews">
     <h2>Nächste Gespräche</h2>

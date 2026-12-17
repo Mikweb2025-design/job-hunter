@@ -48,18 +48,6 @@ struct JobActionsMenu: View {
                 Button("Gespräch in Kalender übernehmen …") { model.openInterviewInCalendar(job) }
             }
             Button("Notiz …") { model.noteSheetJobID = job.id }
-            if job.status == .beworben {
-                Menu("Nachfassen") {
-                    Button("E-Mail-Entwurf öffnen (wird nicht gesendet)") { model.openFollowUpDraft(job) }
-                    Button("Nachfass-Text kopieren") { copyToPasteboard(model.followUpDraft(for: job).body) }
-                    Divider()
-                    Button("Als nachgefasst markieren (+\(Tracker.followUpDays) Tage)") { model.followUpDone(id: job.id) }
-                    Button("Erinnerung in 7 Tagen") { model.snoozeFollowUp(id: job.id, days: 7) }
-                    if job.followUpAt != nil {
-                        Button("Erinnerung zurücksetzen (\(Tracker.followUpDays) Tage nach Bewerbung)") { _ = model.setFollowUp(id: job.id, on: nil) }
-                    }
-                }
-            }
         } else {
             Button("Als beworben markieren") { model.setStatus(ids: ids, .beworben) }
         }
@@ -263,11 +251,6 @@ struct JobCommands: Commands {
             Button("Notiz …") { model.noteSheetJobID = ids.first }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(ids.count != 1)
-            Button("Nachfassen – E-Mail-Entwurf öffnen") {
-                if let id = ids.first, let job = model.job(id) { model.openFollowUpDraft(job) }
-            }
-            .keyboardShortcut("f", modifiers: [.command, .shift])
-            .disabled(ids.count != 1)
             Divider()
             Button("Zu weit") { model.setStatus(ids: ids, .zuWeit) }
                 .disabled(ids.isEmpty)

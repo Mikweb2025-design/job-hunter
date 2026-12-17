@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
-    case today, recent, automatic, manual, applied, ghosting, later, far, jobs, tracker, outbox
+    case today, recent, automatic, manual, applied, ghosting, later, far, jobs, tracker, interviews, outbox
     var id: String { rawValue }
 
     var category: ApplyCategory? {
@@ -327,6 +327,10 @@ final class AppModel {
 
     // MARK: Loading
 
+    /// All jobs for the tracker/sidebar lists (the server caps at 50000; the tracker counts
+    /// applied jobs across the whole list, not just the best-scored 5000).
+    static let allJobsLimit = 20000
+
     /// Full refresh: replay pending edits, then stats + all jobs (+ notifications), send state,
     /// outbox processing. On failure the cached data stays visible.
     func refresh() async {
@@ -346,13 +350,16 @@ final class AppModel {
         }
         do {
             async let statsReq = client.stats(minScore: settings.notifyThreshold)
-            async let allReq = client.jobs(JobFilter(status: .all), limit: 5000)
+            async let allReq = client.appJobs(limit: Self.allJobsLimit)
             async let viewsReq: ServerViews? = try? await client.views()
             let (s, all) = try await (statsReq, allReq)
             stats = s
             sources = Self.withAlertSources(s.sources)
             serverViews = await viewsReq  // nil on older servers → static sidebar tabs
             serverJobs = all
+            // keep cached posting texts only for the working set (the cache had grown to 20 MB)
+            let ids = Set(all.map(\.id))
+            details = details.filter { ids.contains($0.key) }
             isRunActive = s.running
             connection = .ok
             lastRefresh = .now
@@ -434,7 +441,7 @@ final class AppModel {
         if let r = replies, r.requests + (r.kinds["einladung"] ?? 0) > 0, let text = r.summary, !manual {
             await NotificationManager.shared.notifyReplies(text + " – Details im Tracker und in den Notizen.")
         }
-        if outcome.imported > 0 || (replies?.matched ?? 0) > 0, let client, let all = try? await client.jobs(JobFilter(status: .all), limit: 5000) {
+        if outcome.imported > 0 || (replies?.matched ?? 0) > 0, let client, let all = try? await client.appJobs(limit: Self.allJobsLimit) {
             if let s = try? await client.stats(minScore: settings.notifyThreshold) {
                 stats = s
                 sources = Self.withAlertSources(s.sources)
@@ -665,7 +672,7 @@ final class AppModel {
         sendGeneration += 1
         await refreshSendState()
         await loadSentLog()
-        if let client, let all = try? await client.jobs(JobFilter(status: .all), limit: 5000) {
+        if let client, let all = try? await client.appJobs(limit: Self.allJobsLimit) {
             serverJobs = all
             rebuildLists()
             scheduleSave()

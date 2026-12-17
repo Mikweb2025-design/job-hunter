@@ -337,7 +337,7 @@ struct JobDetailView: View {
         case .ghosting:
             let days = ApplyCategory.ghostDays(s).map { " seit \($0) Tagen" } ?? ""
             GroupBox {
-                Text("Beworben\(days) und noch keine Antwort der Firma. Nachfassen oder unten den Status auf „Absage“ setzen. Eine Rückfrage, Unterlagen-Anforderung, Einladung oder Absage per E-Mail beendet das Ghosting automatisch.")
+                Text("Beworben\(days) und noch keine Antwort der Firma. Unten den Status auf „Absage“ setzen. Eine Rückfrage, Unterlagen-Anforderung, Einladung oder Absage per E-Mail beendet das Ghosting automatisch.")
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(4)
@@ -566,19 +566,6 @@ struct JobDetailView: View {
                             Button {
                                 model.interviewSheetJobID = jobID
                             } label: { Label("Gesprächstermin eintragen …", systemImage: "calendar.badge.plus") }
-                        }
-                    }
-                    if s.status == .beworben {
-                        HStack(spacing: 10) {
-                            Label("Nachfassen ab \(Tracker.fmtDay(Tracker.followUpFrom(s)))", systemImage: "arrow.uturn.forward.circle")
-                            Button("E-Mail-Entwurf öffnen") { model.openFollowUpDraft(s) }
-                                .help("Öffnet einen Nachfass-Entwurf im Mailprogramm – es wird nichts gesendet")
-                            Button("Text kopieren") { copyToPasteboard(model.followUpDraft(for: s).body); info = "Nachfass-Text kopiert." }
-                            Button("Nachgefasst") {
-                                model.followUpDone(id: jobID)
-                                refreshFromModel()
-                            }
-                            .help("Notiz „Nachgefasst am …“ + nächste Erinnerung in \(Tracker.followUpDays) Tagen")
                         }
                     }
                 }

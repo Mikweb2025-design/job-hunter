@@ -93,6 +93,18 @@ public struct APIClient: Sendable {
         return list.items
     }
 
+    /// Working set of the Mac app (`status=app`, server ≥ 1.1.9): every tracked application plus
+    /// the postings of the last 21 days – instead of all 5000+ jobs. Older servers: all jobs.
+    public func appJobs(limit: Int) async throws -> [JobSummary] {
+        do {
+            let list: JobList = try await send("GET", "jobs", query: [URLQueryItem(name: "status", value: "app"),
+                                                                      URLQueryItem(name: "limit", value: String(limit))])
+            return list.items
+        } catch APIError.server(status: 422, _) {
+            return try await jobs(JobFilter(status: .all), limit: limit)
+        }
+    }
+
     public func job(id: Int) async throws -> JobDetail {
         try await send("GET", "jobs/\(id)")
     }

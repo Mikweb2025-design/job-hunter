@@ -70,7 +70,6 @@ struct EmployerRepliesTests {
         #expect(!Tracker.followUpDue(open, now: now))
         let answered = try job(2, status: "beworben", applied: "2026-10-01", replyKind: "rueckfrage",
                                replyAt: "2026-10-14T09:00:00+00:00")
-        #expect(Tracker.followUpFrom(answered) == Tracker.day("2026-10-24"))
         #expect(!Tracker.followUpDue(answered, now: now))
         // closed jobs never show open requests
         let rejected = try job(3, status: "absage", replyKind: "absage", docs: "Zeugnis")
@@ -149,6 +148,17 @@ struct EmployerRepliesTests {
         #expect(s.processedReplies == nil && s.pendingReplies == nil)
     }
 
+    @Test func replyScriptReadsInboxAndTrashAndToleratesMissingMailbox() {
+        let src = AppleMailAlertReader.replyScriptSource
+        #expect(src.contains("repeat with mbName in {\"INBOX\", \"Posteingang\", \"Archive\", \"Spam\""))
+        #expect(src.contains("set c to source of m"))
+        #expect(src.contains("mailbox (contents of mbName) of acc"))
+        #expect(src.contains("on reply_messages(accountName, daysBack, skipIDs, subjectKeys, senderKeys, maxCount)"))
+        // One date query per mailbox, local subject/sender filter (per-key ``whose`` scans take minutes).
+        #expect(src.contains("messages of mb whose date received ≥ cutoff"))
+        #expect(!src.contains("whose date received ≥ cutoff and subject contains"))
+    }
+
     @Test func releaseVersionsAndVersionFile() throws {
         #expect(ReleaseVersion.same("1.1.0", "1.1") && ReleaseVersion.same("1.1.0", "1.1.4"))
         #expect(!ReleaseVersion.same("1.1.0", "1.0") && !ReleaseVersion.same(nil, "1.1.0"))
@@ -157,5 +167,21 @@ struct EmployerRepliesTests {
         #expect(v.split(separator: ".").count == 3)
         let h = try APIClient.decode(Health.self, from: Data(#"{"ok":true,"api_version":1,"running":false,"llm_enabled":true,"server_time":"x","version":"1.1.2"}"#.utf8))
         #expect(h.version == "1.1.2" && ReleaseVersion.same(h.version, v))
+    }
+
+    @Test func htmlOnlySourceIsDecodedToText() {
+        let raw = "Return-Path: <career@example.com>\nFrom: \"Beispiel GmbH\" <career@example.com>\n"
+            + "Subject: Deine Bewerbung\nMessage-Id: <x@example.com>\nMIME-Version: 1.0\n"
+            + "Content-Type: text/html; charset=\"UTF-8\"\nContent-Transfer-Encoding: quoted-printable\n\n"
+            + "<html><body><p>Lieber Daniele,</p><p>wir m=C3=B6chten dich zu einem Gespr=C3=A4ch einladen.</p></body></html>\n"
+        let text = MailText.plainText(raw)
+        #expect(text.contains("Lieber Daniele,"))
+        #expect(text.contains("wir möchten dich zu einem Gespräch einladen."))
+        #expect(!text.contains("<p>") && !text.contains("Return-Path"))
+        #expect(MailText.plainText("Hallo, normaler Text") == "Hallo, normaler Text")
+    }
+
+    @Test func calendarInvitesAreReadAsReplies() {
+        #expect(EmployerReplyFilter.subjectKeys.contains("Einladung"))
     }
 }

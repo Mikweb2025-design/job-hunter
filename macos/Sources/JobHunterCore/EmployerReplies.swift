@@ -54,6 +54,8 @@ public enum EmployerReplyFilter {
         "kennenlernen", "Kennenlernen", "Absage", "Rückmeldung", "Unterlagen", "Ihre Kandidatur", "candidature",
         "Kontaktaufnahme bei", "Eingangsbestätigung", "Dein Kontakt zur",
         "applying", "applied", "Thanks for", "candidatura", "Grazie per", "Bewerbungseingang",
+        // interviews: invitations, calendar invites ("Einladung: … - Fr 18. Dez. 2026 2:15PM"), bookings
+        "Einladung", "Termin", "Gespräch", "Erstgespräch", "Invitation", "Bestätigt:", "Teamscall", "Karriere",
     ]
     /// Applicant-tracking systems that send on behalf of employers (any subject, e.g. "Terminverschiebung").
     public static let atsSenders = [
@@ -117,28 +119,65 @@ extension AppleMailAlertReader {
         set seen to {}
         with timeout of 600 seconds
             tell application "Mail"
-                set mb to mailbox "INBOX" of acc
-                set found to {}
-                repeat with k in subjectKeys
-                    set found to found & (messages of mb whose date received ≥ cutoff and subject contains (contents of k))
-                end repeat
-                repeat with k in senderKeys
-                    set found to found & (messages of mb whose date received ≥ cutoff and sender contains (contents of k))
-                end repeat
-                repeat with m in found
-                    if (count of out) ≥ maxCount then exit repeat
-                    set mid to message id of m
-                    if mid is missing value or mid is "" then set mid to "mail-local:" & (id of m as text)
-                    if (skipIDs does not contain mid) and (seen does not contain mid) then
-                        set end of seen to mid
-                        set secs to ((date received of m) - (current date))
-                        set c to ""
-                        try
-                            set c to content of m
-                            if (length of c) > 20000 then set c to text 1 thru 20000 of c
-                        end try
-                        set end of out to {mid, (secs as integer) as text, (sender of m), (subject of m), c}
-                    end if
+                -- Read INBOX and Trash: an employer's answer the user already deleted must still be
+                -- imported (e.g. an Absage moved to Trash before the next import run).
+                repeat with mbName in {"INBOX", "Posteingang", "Archive", "Spam", "Junk-E-Mail", "Junk", "Trash", "Papierkorb"}
+                    try
+                        set mb to mailbox (contents of mbName) of acc
+                        -- One date query per mailbox (fast) and filter subject/sender locally:
+                        -- one ``whose subject contains`` query per key scans the whole mailbox and
+                        -- takes minutes on a 20k-message INBOX.
+                        set found to (messages of mb whose date received ≥ cutoff)
+                        repeat with m in found
+                            if (count of out) ≥ maxCount then exit repeat
+                            set s to ""
+                            set subj to ""
+                            try
+                                set s to sender of m
+                                set subj to subject of m
+                            end try
+                            set hit to false
+                            repeat with k in subjectKeys
+                                ignoring case
+                                    if subj contains (contents of k) then set hit to true
+                                end ignoring
+                                if hit then exit repeat
+                            end repeat
+                            if not hit then
+                                repeat with k in senderKeys
+                                    ignoring case
+                                        if s contains (contents of k) then set hit to true
+                                    end ignoring
+                                    if hit then exit repeat
+                                end repeat
+                            end if
+                            if hit then
+                                set mid to message id of m
+                                if mid is missing value or mid is "" then set mid to "mail-local:" & (id of m as text)
+                                if (skipIDs does not contain mid) and (seen does not contain mid) then
+                                    set end of seen to mid
+                                    set secs to ((date received of m) - (current date))
+                                    set c to ""
+                                    try
+                                        set c to content of m
+                                    end try
+                                    if c is missing value then set c to ""
+                                    if (length of c) < 20 then
+                                        -- HTML-only mails: Mail's content is empty → raw source (decoded by the app)
+                                        try
+                                            set c to source of m
+                                            if (length of c) > 120000 then set c to text 1 thru 120000 of c
+                                        end try
+                                    else if (length of c) > 20000 then
+                                        set c to text 1 thru 20000 of c
+                                    end if
+                                    set end of out to {mid, (secs as integer) as text, s, subj, c}
+                                end if
+                            end if
+                        end repeat
+                    on error
+                        -- Trash may not exist / be readable for this account: keep INBOX results.
+                    end try
                 end repeat
             end tell
         end timeout
@@ -163,7 +202,7 @@ extension AppleMailAlertReader {
                 return AlertMailMessage(id: id, receivedAt: now.addingTimeInterval(offset),
                                         sender: item.atIndex(3)?.stringValue ?? "",
                                         subject: item.atIndex(4)?.stringValue ?? "",
-                                        source: item.atIndex(5)?.stringValue ?? "")
+                                        source: MailText.plainText(item.atIndex(5)?.stringValue ?? ""))
             }
         }
     }
@@ -273,5 +312,29 @@ public enum EmployerReplyImporter {
         state.processedReplies = processed.filter { $0.value >= keep }
         state.pendingReplies = pending
         return out
+    }
+}
+
+/// Mail text for the server: Mail's `content` as is; a raw RFC 822 source (HTML-only mails, for
+/// which Mail returns no `content`) is decoded to visible plain text.
+public enum MailText {
+    public static func plainText(_ value: String) -> String {
+        let head = value.prefix(4000).lowercased()
+        guard head.contains("content-type:"), head.contains("\nfrom:") || head.hasPrefix("from:")
+                || head.contains("\nreturn-path:") || head.hasPrefix("return-path:") || head.contains("\nmessage-id:")
+        else { return value }
+        let (plain, html) = MIMEText.bodies(of: value)
+        let text: String
+        if let plain, plain.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20 {
+            text = plain
+        } else if let html {
+            text = HTMLText.text(html)
+        } else {
+            return value
+        }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return String(lines.joined(separator: "\n").prefix(EmployerReplyMail.maxBody))
     }
 }

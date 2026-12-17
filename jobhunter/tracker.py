@@ -126,6 +126,8 @@ def open_requests(job: dict) -> list[str]:
 
 
 def follow_up_due(job: dict, sent: dict[int, dict], today: date) -> bool:
+    """"Nachfassen" was removed (user request 17.12.2026): never due."""
+    return False
     if job.get("status") != "beworben" or open_requests(job):
         return False
     fu = _day(job.get("follow_up_at"))
@@ -160,12 +162,7 @@ def next_step(job: dict, sent: dict[int, dict], today: date, now: datetime | Non
     if st == "beworben":
         if job.get("reply_kind") == "rueckfrage":
             return "Rückfrage der Firma beantwortet? Dann auf Antwort warten"
-        if follow_up_due(job, sent, today):
-            ad = applied_day(job, sent)
-            days = (today - ad).days if ad else None
-            return f"Nachfassen – seit {days} Tagen keine Antwort" if days is not None else "Nachfassen"
-        fu = follow_up_from(job, sent)
-        return f"Auf Antwort warten (Nachfassen ab {_fmt_day(fu)})" if fu else "Auf Antwort warten"
+        return "Auf Antwort warten"
     if st == "gespraech":
         it = _local_dt(job.get("interview_at"))
         if it is None:
@@ -372,13 +369,7 @@ def build(db: Database, jobs: list[dict], applicant_name: str = "", today: date 
         e["rate"] = round(100 * e["responses"] / e["applications"]) if e["applications"] else None
     by_source = sorted(src.values(), key=lambda e: (-e["applications"], e["label"]))
 
-    follow_ups = []
-    for j in jobs:
-        if follow_up_due(j, sent, today):
-            c = card(j, sent, today)
-            c["draft"] = follow_up_draft(j, sent, applicant_name)
-            follow_ups.append(c)
-    follow_ups.sort(key=lambda c: -(c["days_since_applied"] or 0))
+    follow_ups: list[dict] = []   # "Nachfassen" removed
 
     upcoming = []
     for j in jobs:

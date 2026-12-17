@@ -202,10 +202,6 @@ struct JobRow: View {
                     Label("Gespräch \(Tracker.fmtDateTime(d))", systemImage: "calendar")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                if Tracker.followUpDue(job) {
-                    Label("Nachfassen fällig", systemImage: "arrow.uturn.forward.circle")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                }
                 if let n = job.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
                     Text("📝 " + n).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         .help(n)
