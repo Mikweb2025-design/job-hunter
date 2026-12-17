@@ -165,8 +165,8 @@ struct EmployerRepliesTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let v = try String(contentsOf: root.appending(path: "VERSION"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(v.split(separator: ".").count == 3)
-        let h = try APIClient.decode(Health.self, from: Data(#"{"ok":true,"api_version":1,"running":false,"llm_enabled":true,"server_time":"x","version":"1.1.2"}"#.utf8))
-        #expect(h.version == "1.1.2" && ReleaseVersion.same(h.version, v))
+        let h = try APIClient.decode(Health.self, from: Data(#"{"ok":true,"api_version":1,"running":false,"llm_enabled":true,"server_time":"x","version":"\#(v)"}"#.utf8))
+        #expect(h.version == v && ReleaseVersion.same(h.version, v))
     }
 
     @Test func htmlOnlySourceIsDecodedToText() {
@@ -183,5 +183,25 @@ struct EmployerRepliesTests {
 
     @Test func calendarInvitesAreReadAsReplies() {
         #expect(EmployerReplyFilter.subjectKeys.contains("Einladung"))
+    }
+}
+
+struct SentMailTests {
+    @Test func firstForeignRecipientSkipsOwnAddresses() {
+        let to = "Ich <info@daniele-michelin.com>, HR Team <jobs@firma.de>, "
+        #expect(EmployerReplyFilter.firstForeignRecipient(to, ownAddresses: ["info@daniele-michelin.com"]) == "HR Team <jobs@firma.de>")
+        #expect(EmployerReplyFilter.firstForeignRecipient("Ich <info@daniele-michelin.com>, ", ownAddresses: ["info@daniele-michelin.com"]) == nil)
+    }
+
+    @Test func sentScriptReadsSentMailboxes() {
+        let s = AppleMailAlertReader.sentScriptSource
+        #expect(s.contains("date sent") && s.contains("gesendet") && s.contains("to recipients"))
+    }
+
+    @Test func outgoingMailEncodesDirection() throws {
+        let m = EmployerReplyMail(messageId: "<a>", sender: "x <a@b.de>", subject: "Bewerbung", body: "hi",
+                                  receivedAt: .now, direction: "out")
+        let json = String(decoding: try APIClient.encoder.encode(m), as: UTF8.self)
+        #expect(json.contains("\"direction\":\"out\""))
     }
 }

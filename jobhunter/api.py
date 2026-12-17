@@ -166,6 +166,7 @@ class ReplyIn(BaseModel):
     subject: str = Field(default="", max_length=2000)
     body: str = Field(default="", max_length=60000)
     received_at: str = Field(default="", max_length=40)
+    direction: str = Field(default="in", pattern="^(in|out)$")
 
 
 class BulkUpdate(BaseModel):

@@ -29,9 +29,10 @@ KINDS = ("absage", "einladung", "unterlagen", "rueckfrage", "eingang", "sonstige
 KIND_LABELS = {
     "absage": "Absage", "einladung": "Einladung zum Gespräch", "unterlagen": "Unterlagen angefordert",
     "rueckfrage": "Rückfrage / Rücksprache", "eingang": "Eingangsbestätigung", "sonstiges": "Sonstige Antwort",
+    "gesendet": "Von dir gesendet",
 }
 KIND_ICONS = {"absage": "✖", "einladung": "📅", "unterlagen": "📎", "rueckfrage": "❓", "eingang": "📨",
-              "sonstiges": "✉"}
+              "sonstiges": "✉", "gesendet": "↗"}
 # Kinds that are a real answer of the employer ("Rückmeldung").
 RESPONSE_KINDS = ("absage", "einladung", "unterlagen", "rueckfrage")
 # Kinds that need an action from the applicant.
@@ -47,6 +48,7 @@ class ReplyItem:
     subject: str
     body: str = ""
     received_at: str = ""
+    direction: str = "in"     # "out" = a mail the user sent (Gesendet); `sender` then holds the recipient
 
 
 @dataclass
@@ -333,7 +335,7 @@ def candidate_jobs(db: Database) -> list[dict]:
 
 
 def match_job(db: Database, it: ReplyItem, jobs: list[dict] | None = None,
-              sent_domains: dict[int, set[str]] | None = None) -> dict | None:
+              sent_domains: dict[int, set[str]] | None = None, sent: bool = False) -> dict | None:
     jobs = candidate_jobs(db) if jobs is None else jobs
     if sent_domains is None:
         sent_domains = {}
@@ -344,7 +346,9 @@ def match_job(db: Database, it: ReplyItem, jobs: list[dict] | None = None,
     core = _core(dom)
     display = (it.sender or "").split("<")[0]
     head = _folded(f"{display} {addr.replace('.', ' ').replace('@', ' ').replace('-', ' ').replace('+', ' ')} {it.subject}")
-    text = _folded(f"{it.subject}\n{strip_quoted(it.body)[:4000]}")
+    # A sent application is a full cover letter: words like "Root-Cause" or "Collaboration" would
+    # match unrelated employers, so sent mails are matched by recipient domain/company and subject only.
+    text = _folded(it.subject if sent else f"{it.subject}\n{strip_quoted(it.body)[:4000]}")
 
     best, best_score = None, 0
     for j in jobs:
@@ -366,10 +370,10 @@ def match_job(db: Database, it: ReplyItem, jobs: list[dict] | None = None,
             if core and (core in toks or core.split("-")[0] == brand):
                 score += 70
                 company_hit = True
-            if f" {brand} " in head:
+            if not sent and f" {brand} " in head:
                 score += 60 + 5 * sum(1 for t in toks if f" {t} " in head)
                 company_hit = True
-            elif f" {brand} " in text:
+            elif not sent and f" {brand} " in text:
                 score += 40
                 company_hit = True
         if not company_hit:
@@ -828,6 +832,51 @@ def interview_time(subject: str, body: str, received: str) -> str | None:
     return sorted(found)[0][1] if found else None
 
 
+_APPLY_SUBJECT = re.compile(r"bewerb|application|applying|candidatur|candidatura|kandidat", re.I)
+_DOCS_SENT = re.compile(r"unterlagen|zeugnis|zertifikat|nachweis|attachment|anlage|anhang|documents", re.I)
+
+
+def _record_sent(db: Database, it: ReplyItem, jobs: list[dict], sent_domains: dict, out: dict, kinds: Counter) -> None:
+    """A mail the user sent (Apple Mail › Gesendet): the application itself or an answer to the employer.
+
+    `it.sender` is the recipient. It lands in the timeline, a first application mail sets "beworben",
+    and documents sent after a request clear the open "noch nachzureichen"."""
+    mid = it.message_id.strip()
+    received = _received(it)
+    job = match_job(db, it, jobs, sent_domains, sent=True)
+    kinds["gesendet"] += 1
+    db.insert_reply(message_id=mid, job_id=job["id"] if job else None, received_at=received,
+                    sender=(it.sender or "")[:300], subject=(it.subject or "")[:300], kind="gesendet",
+                    documents="", deadline=None,
+                    snippet=re.sub(r"\s+", " ", strip_quoted(it.body))[:600])
+    if not job:
+        out["unmatched"] += 1
+        return
+    out["matched"].append(job["id"])
+    job = db.get_job(job["id"])
+    fields: dict = {}
+    notes = (job.get("notes") or "").rstrip()
+    line = ""
+    if job.get("docs_requested") and received > (job.get("reply_at") or "") \
+            and (_DOCS_SENT.search(it.subject or "") or _DOCS_SENT.search(strip_quoted(it.body)[:1500])):
+        fields["docs_requested"] = None
+        line = f"↗ {_fmt(received)} Unterlagen gesendet · Mail „{(it.subject or '')[:80]}“"
+    elif job["status"] == "gespraech":
+        line = f"↗ {_fmt(received)} Gesendet: „{(it.subject or '')[:80]}“"
+    if line and line not in notes:
+        fields["notes"] = (notes + "\n" if notes else "") + line
+    user_later = (job.get("status_updated_at") or "") > received
+    if job["status"] == "neu" and not db.status_history(job["id"]):
+        user_later = False      # never touched by the user: the timestamp is only the import time
+    if job["status"] in _TO_APPLIED and not user_later and _APPLY_SUBJECT.search(it.subject or ""):
+        fields.update(status="beworben", status_updated_at=received)
+        out["status_changed"].append(job["id"])
+    if (fields.get("status") or job["status"]) in ("beworben", "gespraech") and not job.get("applied_date"):
+        fields["applied_date"] = received[:10]
+    if fields:
+        db.update_job(job["id"], history_source="gesendet", **fields)
+
+
 def record_replies(db: Database, items: list[ReplyItem]) -> dict:
     out = {"received": len(items), "matched": [], "unmatched": 0, "duplicates": 0, "invalid": 0,
            "status_changed": [], "kinds": {}}
@@ -836,6 +885,7 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
     for r in db.sent_log(limit=100000, include_dry_run=False):
         sent_domains.setdefault(r["job_id"], set()).add(_domain(r["to_addr"]))
     items = sorted(items, key=lambda i: _received(i))
+    sent_jobs: list[dict] | None = None
     kinds: Counter = Counter()
     for it in items:
         mid = (it.message_id or "").strip()
@@ -844,6 +894,11 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
             continue
         if db.reply_exists(mid):
             out["duplicates"] += 1
+            continue
+        if (it.direction or "in") == "out":
+            if sent_jobs is None:     # an application written by hand may still be "neu" in the tracker
+                sent_jobs = [j for j in db.list_jobs(limit=100000) if j.get("close_reason") != "duplikat"]
+            _record_sent(db, it, sent_jobs, sent_domains, out, kinds)
             continue
         c = classify(it.subject, it.body)
         received = _received(it)

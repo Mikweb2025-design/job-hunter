@@ -651,3 +651,62 @@ def test_invitation_note_carries_meeting_link(ctx):
     replies.record_replies(db, [item("<l@x>", "Beispiel Software Group <karriere@beispiel.de>", "Unser Termin zum Kennenlernen", body)])
     notes = db.get_job(j["id"])["notes"]
     assert "🔗 Link: https://teams.microsoft.com/l/meetup-join/" in notes and "📅" in notes
+
+
+def sent(mid, to, subject, body="", when="2026-12-17T09:00:00+00:00"):
+    return replies.ReplyItem(message_id=mid, sender=to, subject=subject, body=body, received_at=when, direction="out")
+
+
+def test_sent_application_mail_marks_job_applied_and_shows_in_timeline(ctx):
+    _, _, db = ctx
+    j = add_job(db, title="Support Engineer", company="Sendbeispiel GmbH", email="jobs@sendbeispiel.de")
+    db.update_job(j["id"], apply_email="jobs@sendbeispiel.de")
+    jid = j["id"]
+    out = replies.record_replies(db, [sent("<s1@x>", "Jobs <jobs@sendbeispiel.de>", "Bewerbung als Support Engineer")])
+    assert out["matched"] == [jid] and out["kinds"] == {"gesendet": 1}
+    job = db.get_job(jid)
+    assert job["status"] == "beworben" and job["applied_date"] == "2026-12-17"
+    assert db.replies(jid)[-1]["kind"] == "gesendet"
+    # again: duplicate; a mail to a stranger is stored without a job and changes nothing
+    assert replies.record_replies(db, [sent("<s1@x>", "jobs@sendbeispiel.de", "Bewerbung")])["duplicates"] == 1
+    far = replies.record_replies(db, [sent("<s2@x>", "mama@example.org", "Bewerbung für den Garten")])
+    assert far["unmatched"] == 1
+
+
+def test_sent_documents_clear_open_request(ctx):
+    _, _, db = ctx
+    j = applied(db, "Cloud Engineer", "Nachreichbeispiel AG", email="jobs@nachreichbeispiel.de")
+    replies.record_replies(db, [item("<d@x>", "jobs@nachreichbeispiel.de", "Deine Bewerbung bei Nachreichbeispiel", DOCS_AND_QUESTIONS)])
+    assert db.get_job(j["id"])["docs_requested"]
+    replies.record_replies(db, [sent("<s3@x>", "jobs@nachreichbeispiel.de", "Re: Unterlagen", "anbei die Unterlagen",
+                                     when="2999-01-01T09:00:00+00:00")])
+    job = db.get_job(j["id"])
+    assert not job["docs_requested"] and "↗" in job["notes"] and "Unterlagen gesendet" in job["notes"]
+
+
+def test_sent_mail_body_words_do_not_match_unrelated_jobs(ctx):
+    _, _, db = ctx
+    root = add_job(db, title="IT 1st & 2nd Level Support", company="ROOT GmbH")
+    db.update_job(root["id"], status="beworben")
+    host = add_job(db, title="Linux-Administrator / Linux System Engineer", company="hosting.de GmbH")
+    db.update_job(host["id"], status="beworben")
+    it = replies.ReplyItem(message_id="<s2@x>", sender="<job@030-it.de>", subject="Bewerbung IT-Support – Daniele Michelin",
+                           body="Sehr geehrte Damen und Herren, Root-Cause-Analyse, Collaboration-Plattformen und Hosting sind mein Tagesgeschäft.",
+                           received_at="2026-12-17T08:00:00+00:00", direction="out")
+    out = replies.record_replies(db, [it])
+    assert out["matched"] == [] and out["kinds"] == {"gesendet": 1}
+    assert db.get_job(root["id"])["status"] == "beworben"
+    assert db.get_job(host["id"])["status"] == "beworben"
+
+
+def test_sent_mail_matches_by_recipient_domain_and_subject_title(ctx):
+    _, _, db = ctx
+    a = add_job(db, title="Support Engineer", company="Sendbeispiel GmbH")
+    db.update_job(a["id"], apply_email="jobs@sendbeispiel.de")
+    b = add_job(db, title="Linux System Engineer", company="Hostingbeispiel GmbH")
+    db.update_job(b["id"], apply_email="karriere@hostingbeispiel.de")
+    out = replies.record_replies(db, [
+        sent("<s3@x>", "<jobs@sendbeispiel.de>", "Bewerbung als Support Engineer"),
+        sent("<s4@x>", "<karriere@hostingbeispiel.de>", "Bewerbung als Linux System Engineer"),
+    ])
+    assert out["matched"] == [a["id"], b["id"]]
