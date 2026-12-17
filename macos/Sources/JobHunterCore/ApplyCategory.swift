@@ -93,16 +93,25 @@ public enum ApplyCategory: String, CaseIterable, Sendable, Identifiable, Hashabl
     /// Same as the server's `views.freshness_bonus`: posting age (published, else first seen)
     /// ≤ 3 days +10, ≤ 7 +5, ≤ 14 0, ≤ 21 -5, older -10; unknown date 0.
     public static func freshnessBonus(_ job: JobSummary, now: Date = .now) -> Int {
-        let raw = String((job.published?.isEmpty == false ? job.published! : job.fetchedAt).prefix(10))
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        guard let day = f.date(from: raw) else { return 0 }
-        let cal = Calendar(identifier: .gregorian)
-        let age = cal.dateComponents([.day], from: cal.startOfDay(for: day), to: cal.startOfDay(for: now)).day ?? 0
-        switch age {
+        freshnessBonus(job, today: civilDay(of: now))
+    }
+
+    /// Faster variant: `today` from `civilDay(of:)` computed once per list (pure integer maths per job).
+    public static func freshnessBonus(_ job: JobSummary, today: Int) -> Int {
+        let raw = job.published?.isEmpty == false ? job.published! : job.fetchedAt
+        let b = Array(raw.utf8.prefix(10))
+        guard b.count == 10, b[4] == 45, b[7] == 45 else { return 0 }
+        func num(_ from: Int, _ n: Int) -> Int? {
+            var v = 0
+            for i in from..<(from + n) {
+                guard b[i] >= 48, b[i] <= 57 else { return nil }
+                v = v * 10 + Int(b[i] - 48)
+            }
+            return v
+        }
+        guard let y = num(0, 4), let m = num(5, 2), let d = num(8, 2), (1...12).contains(m), (1...31).contains(d)
+        else { return 0 }
+        switch today - daysFromCivil(y, m, d) {
         case ...3: return 10
         case ...7: return 5
         case ...14: return 0
@@ -111,11 +120,27 @@ public enum ApplyCategory: String, CaseIterable, Sendable, Identifiable, Hashabl
         }
     }
 
+    /// Days since 1970-01-01 of the local (system time zone) calendar day containing `date`.
+    public static func civilDay(of date: Date) -> Int {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return daysFromCivil(c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+    }
+
+    static func daysFromCivil(_ y0: Int, _ m: Int, _ d: Int) -> Int {
+        let y = m <= 2 ? y0 - 1 : y0
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + doe - 719_468
+    }
+
     /// "Heute zu tun": open manual jobs, best score + freshness first (old postings are often filled).
     public static func todayManual(_ jobs: [JobSummary], blocklist: [String] = [], limit: Int = 10,
                                    now: Date = .now) -> [JobSummary] {
-        Array(jobs.filter { of($0, blocklist: blocklist) == .manual }
-            .map { ($0, $0.score + freshnessBonus($0, now: now)) }
+        let today = civilDay(of: now)
+        return Array(jobs.filter { of($0, blocklist: blocklist) == .manual }
+            .map { ($0, $0.score + freshnessBonus($0, today: today)) }
             .sorted { ($0.1, $0.0.fetchedAt) > ($1.1, $1.0.fetchedAt) }
             .map(\.0)
             .prefix(limit))

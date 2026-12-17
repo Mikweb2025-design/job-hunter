@@ -4,14 +4,34 @@ import SwiftUI
 struct JobListView: View {
     let item: SidebarItem
     @Environment(AppModel.self) private var model
+    /// SwiftUI's macOS `List` measures every row it receives (NSTableView automatic row heights):
+    /// ~1100 rows = 0.3–1.4 s beach ball on every switch. So only a page is handed over at a time.
+    private static let pageSize = 120
+    @State private var shown = JobListView.pageSize
 
     var body: some View {
         @Bindable var model = model
         let items = model.list(for: item)
-        List(items, selection: selection) { job in
-            JobRow(job: job, category: model.category(of: job), pending: !model.pendingChanges(for: job.id).isEmpty)
-                .tag(job.id)
+        let page = items.count > shown ? Array(items.prefix(shown)) : items
+        List(selection: selection) {
+            ForEach(page) { job in
+                JobRow(job: job, category: model.category(of: job), pending: model.hasPending(job.id))
+                    .tag(job.id)
+            }
+            if items.count > page.count {
+                Button {
+                    shown += Self.pageSize
+                } label: {
+                    Label("\(items.count - page.count) weitere anzeigen …", systemImage: "chevron.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderless)
+                .padding(.vertical, 6)
+                .help("Die Liste wird seitenweise geladen, damit die App flüssig bleibt. Suche und Filter grenzen sie ein.")
+            }
         }
+        .onChange(of: item) { shown = Self.pageSize }
+        .onChange(of: model.filter) { shown = Self.pageSize }
         .contextMenu(forSelectionType: Int.self) { ids in
             if !ids.isEmpty { JobActionsMenu(ids: Array(ids)) }
         } primaryAction: { ids in
@@ -190,7 +210,7 @@ struct JobRow: View {
                     Text(sourceLabel(job.source))
                     if let date = job.fetchedDate {
                         Text("·")
-                        Text(date, format: .relative(presentation: .named))
+                        Text(RelativeAge.text(date))
                     }
                 }
                 .font(.caption)
@@ -342,4 +362,19 @@ struct StatusChip: View {
 func copyToPasteboard(_ text: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
+}
+
+/// Cheap "vor 3 Std." text – `Text(date, format: .relative)` was one of the costly per-row formatters.
+enum RelativeAge {
+    static func text(_ date: Date, now: Date = .now) -> String {
+        let s = Int(now.timeIntervalSince(date))
+        if s < 0 { return "gleich" }
+        if s < 3600 { return "vor \(max(s / 60, 1)) Min." }
+        if s < 86_400 { return "vor \(s / 3600) Std." }
+        let d = s / 86_400
+        if d == 1 { return "gestern" }
+        if d < 14 { return "vor \(d) Tagen" }
+        if d < 60 { return "vor \(d / 7) Wochen" }
+        return "vor \(d / 30) Monaten"
+    }
 }

@@ -380,6 +380,63 @@ public enum ServerDate {
     /// Parses the server's timestamps: `2026-10-03T06:30:00+00:00`, with microseconds, or `2026-10-03`.
     public static func parse(_ value: String?) -> Date? {
         guard let value, !value.isEmpty else { return nil }
+        if let d = fastParse(value) { return d }
+        return slowParse(value)
+    }
+
+    /// Hand-rolled parser for `YYYY-MM-DDTHH:MM:SS[.ffffff](Z|±HH:MM)` – 100× faster than
+    /// `ISO8601DateFormatter` (sorting/filtering parses dates thousands of times per render).
+    /// Anything else (date only, odd formats) falls back to the formatters.
+    static func fastParse(_ value: String) -> Date? {
+        let b = Array(value.utf8)
+        guard b.count >= 20 else { return nil }
+        func num(_ from: Int, _ n: Int) -> Int? {
+            var v = 0
+            for i in from..<(from + n) {
+                guard i < b.count, b[i] >= 48, b[i] <= 57 else { return nil }
+                v = v * 10 + Int(b[i] - 48)
+            }
+            return v
+        }
+        guard let y = num(0, 4), b[4] == 45, let mo = num(5, 2), b[7] == 45, let d = num(8, 2),
+              b[10] == 84 || b[10] == 32,
+              let h = num(11, 2), b[13] == 58, let mi = num(14, 2), b[16] == 58, let sec = num(17, 2),
+              (1...12).contains(mo), (1...31).contains(d), h < 24, mi < 60, sec < 61 else { return nil }
+        var i = 19
+        var frac = 0.0
+        if b[i] == 46 {
+            i += 1
+            var scale = 0.1
+            let start = i
+            while i < b.count, b[i] >= 48, b[i] <= 57 {
+                frac += Double(b[i] - 48) * scale
+                scale /= 10
+                i += 1
+            }
+            guard i > start else { return nil }
+        }
+        guard i < b.count else { return nil }
+        var offset = 0
+        if b[i] == 90 {
+            guard i == b.count - 1 else { return nil }
+        } else if b[i] == 43 || b[i] == 45 {
+            guard let oh = num(i + 1, 2), i + 3 < b.count, b[i + 3] == 58, let om = num(i + 4, 2),
+                  i + 6 == b.count else { return nil }
+            offset = (oh * 3600 + om * 60) * (b[i] == 45 ? -1 : 1)
+        } else {
+            return nil
+        }
+        // days from civil (Howard Hinnant)
+        let yy = mo <= 2 ? y - 1 : y
+        let era = (yy >= 0 ? yy : yy - 399) / 400
+        let yoe = yy - era * 400
+        let doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146_097 + doe - 719_468
+        return Date(timeIntervalSince1970: Double(days * 86_400 + h * 3600 + mi * 60 + sec - offset) + frac)
+    }
+
+    private static func slowParse(_ value: String) -> Date? {
         if let d = plain.date(from: value) ?? fractional.date(from: value) { return d }
         // Python emits microseconds (6 digits); trim to milliseconds for Foundation.
         if let dot = value.firstIndex(of: "."), let tz = value[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {

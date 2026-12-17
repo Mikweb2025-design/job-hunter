@@ -10,11 +10,19 @@ struct TrackerView: View {
     @AppStorage("trackerShowClosed") private var showClosed = true
     @AppStorage("trackerShowNew") private var showNew = true
     /// Cards shown per column before "weitere …" (neu/zu_weit can have hundreds).
-    private let perColumn = 40
+    /// "Neu", "Zu weit" and "Absage" hold hundreds of cards nobody scans; the active pipeline shows more.
+    private func perColumn(_ status: JobStatus) -> Int {
+        switch status {
+        case .neu, .zuWeit, .absage: 6
+        default: 30
+        }
+    }
+    /// KPIs/charts are recomputed only when the job set changed (not on every redraw).
+    @State private var memo = TrackerMemo()
 
     var body: some View {
         let jobs = model.trackerJobs
-        let metrics = Tracker.metrics(jobs, sourceLabel: sourceLabel)
+        let metrics = memo.metrics(generation: model.derivedGeneration) { Tracker.metrics(jobs, sourceLabel: sourceLabel) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 kpis(metrics)
@@ -284,7 +292,7 @@ struct TrackerView: View {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(statuses) { status in
                     let items = Tracker.column(status, in: jobs)
-                    KanbanColumn(status: status, jobs: status == .beworben ? items.filter { !Tracker.waitingOverThreeWeeks($0) } : items, limit: perColumn,
+                    KanbanColumn(status: status, jobs: status == .beworben ? items.filter { !Tracker.waitingOverThreeWeeks($0) } : items, limit: perColumn(status),
                                  onShowAll: { showAll(status) })
                     if status == .beworben {
                         KanbanColumn(status: status, jobs: items.filter { Tracker.waitingOverThreeWeeks($0) },
@@ -324,6 +332,22 @@ struct TrackerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+/// Plain reference cache (not observed): remembers the metrics for one `derivedGeneration`.
+@MainActor
+final class TrackerMemo {
+    private var generation = -1
+    private var value: Tracker.Metrics?
+    func metrics(generation: Int, compute: () -> Tracker.Metrics) -> Tracker.Metrics {
+        if generation == self.generation, let value { return value }
+        let t0 = PerfLog.now()
+        let m = compute()
+        PerfLog.log("Tracker.metrics", since: t0)
+        self.generation = generation
+        value = m
+        return m
     }
 }
 
@@ -420,7 +444,7 @@ private struct KanbanCard: View {
             if let n = job.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
                 Text("📝 " + n).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
-            if !model.pendingChanges(for: job.id).isEmpty {
+            if model.hasPending(job.id) {
                 Label("wartet auf Sync", systemImage: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(.orange)
             }
         }

@@ -25,7 +25,7 @@ struct SidebarView: View {
                     .badge(model.jobs.count)
                     .tag(SidebarItem.jobs)
                 Label("Colloqui", systemImage: "person.2.wave.2")
-                    .badge(Interviews.entries(model.allJobs).filter { [.today, .tomorrow, .week, .later].contains($0.group) }.count)
+                    .badge(model.derived.interviewBadge)
                     .tag(SidebarItem.interviews)
                     .help("Alle Gespräche: Termine, Meeting-Links, Infos und Verlauf – das Nächste zuerst")
                 Label("Tracker", systemImage: "chart.bar.xaxis")

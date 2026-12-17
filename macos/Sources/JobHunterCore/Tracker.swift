@@ -91,23 +91,24 @@ public enum Tracker {
     }
 
     /// Interview time "YYYY-MM-DDTHH:MM" (local wall time).
-    public static func interviewDate(_ value: String?) -> Date? {
-        guard let value, value.count >= 16 else { return nil }
+    private static func interviewFormatter() -> DateFormatter {
         let f = DateFormatter()
         f.calendar = calendar
         f.timeZone = calendar.timeZone
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return f.date(from: String(value.prefix(16)))
+        return f
+    }
+    /// Shared (DateFormatter is thread-safe since macOS 10.9); building one per call was a hot spot.
+    nonisolated(unsafe) private static let sharedInterviewFormatter = interviewFormatter()
+
+    public static func interviewDate(_ value: String?) -> Date? {
+        guard let value, value.count >= 16 else { return nil }
+        return sharedInterviewFormatter.date(from: String(value.prefix(16)))
     }
 
     public static func interviewString(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return f.string(from: date)
+        sharedInterviewFormatter.string(from: date)
     }
 
     public static func dayString(_ date: Date) -> String {

@@ -66,7 +66,7 @@ final class AppModel {
         return selectedJobID.map { [$0] } ?? []
     }
 
-    func job(_ id: Int) -> JobSummary? { allJobs.first { $0.id == id } }
+    func job(_ id: Int) -> JobSummary? { derived.index[id].map { allJobs[$0] } }
 
     // Data (server state as last seen; `allJobs`/`jobs` include pending local edits)
     private(set) var serverJobs: [JobSummary] = []
@@ -77,6 +77,25 @@ final class AppModel {
     private(set) var highScoreNew: [JobSummary] = []      // menu bar
     private(set) var sources: [String] = []
     private(set) var letterOrigins: [Int: LocalLetterOrigin] = [:]
+
+    /// Everything the sidebar, lists and menu bar derive from `allJobs` – computed ONCE per
+    /// `rebuildLists()` instead of on every SwiftUI render (that was the beach ball: sorting 1400+ jobs
+    /// with date parsing several times per redraw on the main thread).
+    struct Derived {
+        var index: [Int: Int] = [:]                          // job id → position in allJobs
+        var categories: [Int: ApplyCategory] = [:]
+        var byCategory: [ApplyCategory: [JobSummary]] = [:]  // list filter applied
+        var today: [JobSummary] = []
+        var recent: [JobSummary] = []
+        var far: [JobSummary] = []
+        var tracker: [JobSummary] = []
+        var interviewBadge = 0
+        var templateLetters: [JobSummary] = []
+        var pendingIDs: Set<Int> = []                        // jobs with unsynced local edits
+    }
+    private(set) var derived = Derived()
+    /// Bumped with every `derived` rebuild; views use it to memoize their own derived values.
+    private(set) var derivedGeneration = 0
 
     // Offline / sync
     private(set) var queue = PendingQueue()
@@ -225,21 +244,65 @@ final class AppModel {
     }
 
     private func rebuildLists() {
+        let t0 = PerfLog.now()
         allJobs = serverJobs.map(localize)
         jobs = allJobs.filter { filter.matches($0, description: details[$0.id]?.description) }
         highScoreNew = NewJobDetector.highScoreUntriaged(allJobs, threshold: settings.notifyThreshold)
+        derived = computeDerived()
+        derivedGeneration &+= 1
+        PerfLog.log("rebuildLists", since: t0, "\(allJobs.count) jobs")
+    }
+
+    private func computeDerived() -> Derived {
+        let now = Date.now
+        let blocklist = self.blocklist
+        var d = Derived()
+        d.pendingIDs = Set(queue.changes.map(\.jobID))
+        d.index.reserveCapacity(allJobs.count)
+        var listFilter = filter
+        listFilter.status = .all
+        var matching: [JobSummary] = []
+        for (i, j) in allJobs.enumerated() {
+            d.index[j.id] = i
+            let c = ApplyCategory.of(j, blocklist: blocklist, now: now)
+            d.categories[j.id] = c
+            guard listFilter.matches(j, description: details[j.id]?.description, now: now) else { continue }
+            matching.append(j)
+            d.byCategory[c, default: []].append(j)
+        }
+        d.tracker = matching
+        d.today = ApplyCategory.todayManual(matching, blocklist: blocklist, limit: 10, now: now)
+        d.far = matching.filter(ApplyCategory.isFar)
+            .sorted { ($0.score, $0.fetchedAt) > ($1.score, $1.fetchedAt) }
+        // "Neu": parse each date once, then sort on plain values.
+        let cutoff = now.addingTimeInterval(-Double(Self.recentDays) * 86_400)
+        var fresh: [(date: Date, job: JobSummary)] = []
+        for j in matching {
+            guard let date = j.fetchedDate, date >= cutoff else { continue }
+            let c = d.categories[j.id]
+            if c == .applied || c == .ghosting || c == .later { continue }
+            fresh.append((date, j))
+        }
+        d.recent = fresh.sorted { ($0.date, $0.job.score) > ($1.date, $1.job.score) }.map(\.job)
+        d.interviewBadge = Interviews.entries(allJobs, now: now)
+            .filter { [.today, .tomorrow, .week, .later].contains($0.group) }.count
+        d.templateLetters = allJobs
+            .filter { ($0.letterOrigin == "vorlage" || !$0.hasLetter)
+                && [.automatic, .manual].contains(d.categories[$0.id]) && hasPostingText($0) }
+            .sorted { $0.score > $1.score }
+        return d
     }
 
     // MARK: Categories
 
-    func category(of job: JobSummary) -> ApplyCategory { ApplyCategory.of(job, blocklist: blocklist) }
-
-    /// Jobs of a sidebar category; the sidebar filters (except status) apply too.
-    func jobs(in category: ApplyCategory) -> [JobSummary] {
-        allJobs.filter { self.category(of: $0) == category && matchesListFilter($0) }
+    func category(of job: JobSummary) -> ApplyCategory {
+        derived.categories[job.id] ?? ApplyCategory.of(job, blocklist: blocklist)
     }
 
-    func count(_ category: ApplyCategory) -> Int { allJobs.filter { self.category(of: $0) == category && matchesListFilter($0) }.count }
+    /// Jobs of a sidebar category; the sidebar filters (except status) apply too.
+    func jobs(in category: ApplyCategory) -> [JobSummary] { derived.byCategory[category] ?? [] }
+
+    func count(_ category: ApplyCategory) -> Int { derived.byCategory[category]?.count ?? 0 }
 
     /// Sidebar filters (source, min score, "neu seit", search) – without the status filter, which
     /// only applies to "Alle Stellen". Used by every list so the filters work everywhere.
@@ -249,33 +312,19 @@ final class AppModel {
         return f.matches(job, description: details[job.id]?.description)
     }
 
-    var todayJobs: [JobSummary] {
-        ApplyCategory.todayManual(allJobs.filter(matchesListFilter), blocklist: blocklist, limit: 10)
-    }
+    var todayJobs: [JobSummary] { derived.today }
     /// Server views (`GET /api/v1/views`); nil when offline or on older servers
     /// (the sidebar then falls back to static tabs).
     private(set) var serverViews: ServerViews?
     /// "Zu weit": user-marked (`zu_weit`) or server-classified (`view == far`).
     /// Never auto-sent, never portal-pushed (no send button anywhere on this list).
-    var farJobs: [JobSummary] {
-        allJobs.filter { ApplyCategory.isFar($0) && matchesListFilter($0) }
-            .sorted { ($0.score, $0.fetchedAt) > ($1.score, $1.fetchedAt) }
-    }
+    var farJobs: [JobSummary] { derived.far }
     /// Days shown in "Neu" (newly found / imported jobs, newest first).
     static let recentDays = 3
 
     /// Open jobs found or imported in the last `recentDays` days – newest first, so new job-alert
     /// imports (LinkedIn, StepStone, Indeed) are visible right away instead of deep in the score list.
-    var recentJobs: [JobSummary] {
-        let cutoff = Date.now.addingTimeInterval(-Double(Self.recentDays) * 86_400)
-        return allJobs
-            .filter { j in
-                guard let d = j.fetchedDate, d >= cutoff, matchesListFilter(j) else { return false }
-                let c = category(of: j)
-                return c != .applied && c != .ghosting && c != .later
-            }
-            .sorted { ($0.fetchedDate ?? .distantPast, $0.score) > ($1.fetchedDate ?? .distantPast, $1.score) }
-    }
+    var recentJobs: [JobSummary] { derived.recent }
 
     func list(for item: SidebarItem) -> [JobSummary] {
         if let c = item.category { return jobs(in: c) }
@@ -294,6 +343,8 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        PerfLog.startWatchdog()
+        if PerfLog.tour { Task { await runPerfTour() } }
         NotificationManager.shared.setUp()
         NotificationManager.shared.onOpenJob = { [weak self] id in self?.open(jobID: id) }
         if settings.notificationsEnabled {
@@ -315,6 +366,57 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(offline ? min(minutes, 2) * 60 : minutes * 60))
             }
         }
+    }
+
+    /// Debug only (`JOBHUNTER_PERFLOG=tour`): visits every view, selects jobs and types a search term.
+    private func runPerfTour() async {
+        try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["JOBHUNTER_TOUR_REFRESH"] != nil ? 1 : 4))
+        if let only = ProcessInfo.processInfo.environment["JOBHUNTER_TOUR_ITEMS"] {
+            let picked = only.split(separator: ",").compactMap { SidebarItem(rawValue: String($0)) }
+            for _ in 1...8 {
+                for item in picked {
+                    PerfLog.mark("tour → \(item.rawValue)")
+                    sidebarSelection = item
+                    try? await Task.sleep(for: .seconds(2))
+                    if ProcessInfo.processInfo.environment["JOBHUNTER_TOUR_SELECT"] != nil {
+                        for job in list(for: item).prefix(6) {
+                            PerfLog.mark("tour select job \(job.id) in \(item.rawValue)")
+                            selectedJobID = job.id
+                            try? await Task.sleep(for: .seconds(1.5))
+                        }
+                    }
+                }
+                if ProcessInfo.processInfo.environment["JOBHUNTER_TOUR_REFRESH"] != nil {
+                    PerfLog.mark("tour manual refresh")
+                    await refresh()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            PerfLog.mark("tour done")
+            return
+        }
+        let items: [SidebarItem] = [.today, .recent, .automatic, .manual, .applied, .ghosting, .later, .far, .jobs,
+                                    .interviews, .tracker, .outbox, .jobs]
+        for round in 1...2 {
+            for item in items {
+                PerfLog.mark("tour r\(round) → \(item.rawValue)")
+                sidebarSelection = item
+                try? await Task.sleep(for: .seconds(2))
+                if let first = list(for: item).first {
+                    PerfLog.mark("tour r\(round) select job in \(item.rawValue)")
+                    selectedJobID = first.id
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+            for q in ["s", "su", "sup", "supp", "suppo", "support", ""] {
+                PerfLog.mark("tour search '\(q)'")
+                filter.query = q
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            PerfLog.mark("tour manual refresh")
+            await refresh()
+        }
+        PerfLog.mark("tour done")
     }
 
     func open(jobID: Int) {
@@ -340,7 +442,8 @@ final class AppModel {
         }
         guard !isLoading else { return }
         isLoading = true
-        defer { isLoading = false }
+        let t0 = PerfLog.now()
+        defer { isLoading = false; PerfLog.log("refresh (total, mostly network wait)", since: t0) }
 
         // 1. Push local edits first, so the server state we fetch already contains them.
         await syncPending(client)
@@ -567,6 +670,8 @@ final class AppModel {
     }
 
     func pendingChanges(for jobID: Int) -> [PendingChange] { queue.changes(for: jobID) }
+    /// O(1) check for list rows (no sorting of the queue per row).
+    func hasPending(_ jobID: Int) -> Bool { derived.pendingIDs.contains(jobID) }
 
     /// "Anzeigentext einfügen": stored locally first (works offline), then the server saves it,
     /// re-scores the job and writes the KI letter (unless the letter was written by hand).
@@ -771,10 +876,13 @@ final class AppModel {
         if let client {
             do {
                 let d = try await client.job(id: id)
-                storeServerDetail(d, id: id)
+                let changed = details[id] != d
+                if changed {
+                    storeServerDetail(d, id: id)
+                    rebuildLists()      // only when something differs – opening a job must not redo all lists
+                    scheduleSave()
+                }
                 if !isOnline, connection != .notConfigured { connection = .ok }
-                rebuildLists()
-                scheduleSave()
                 return localize(d)
             } catch {
                 guard let cached = details[id] else {
@@ -957,7 +1065,7 @@ final class AppModel {
     }
 
     /// Jobs shown in the tracker: all jobs with the sidebar filters (source, score, search) applied.
-    var trackerJobs: [JobSummary] { allJobs.filter(matchesListFilter) }
+    var trackerJobs: [JobSummary] { derived.tracker }
 
     func regenerateLetter(id: Int) async throws -> JobDetail {
         guard let client else { throw APIError.notConfigured }
@@ -1028,11 +1136,7 @@ final class AppModel {
     }
 
     /// Jobs whose letter is still the template (or missing) and that are still open.
-    var templateLetterJobs: [JobSummary] {
-        allJobs.filter { ($0.letterOrigin == "vorlage" || !$0.hasLetter)
-            && [.automatic, .manual].contains(category(of: $0)) && hasPostingText($0) }
-            .sorted { $0.score > $1.score }
-    }
+    var templateLetterJobs: [JobSummary] { derived.templateLetters }
 
     /// "Alle Vorlagen schreiben": sequential, cancellable.
     func writeAllTemplateLetters() {

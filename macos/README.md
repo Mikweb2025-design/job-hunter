@@ -46,7 +46,10 @@ automatisch nach den Regeln des Servers. Standard ist der **TESTMODUS**: es wird
   nicht synchronisierte Änderungen hat (der Server würde sonst die alte Fassung rendern).
 - **Seitenleiste „Bewerben“:** *Heute zu tun* (max. 10 manuelle Stellen nach Score, abhaken =
   beworben), *✉ Automatisch per E-Mail* (Adresse vorhanden, Firma nicht gesperrt),
-  *🖐 Manuell bewerben* (keine Adresse → Portal), *✅ Beworben*, *⏸ Später/abgelehnt*.
+  *🖐 Manuell bewerben* (keine Adresse → Portal), *✅ Beworben*, *👻 Ghosting* (beworben vor mehr
+  als 15 Tagen und noch keine Antwort – Rückfrage/Unterlagen/Einladung/Absage per E-Mail beendet
+  es, eine Eingangsbestätigung nicht; gleiche Regel wie `jobhunter.views.is_ghosting`),
+  *⏸ Später/abgelehnt*.
   Jede Zeile zeigt „Automatisch (E-Mail an …)“ bzw. „MANUELL – über Portal bewerben“; im Detail
   manueller Stellen: „Jetzt manuell bewerben“, „Anschreiben kopieren“, „Als beworben markieren“.
 - **Anschreiben mit KI (opencode):** pro Stelle oder „Alle Vorlagen schreiben“ (Symbolleiste).

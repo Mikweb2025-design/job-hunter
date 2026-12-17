@@ -166,7 +166,7 @@ struct OutboxView: View {
         let sentIDs = Set(model.sentLog.filter { !$0.dryRun }.map(\.jobId))
         // Sent on this Mac, but the server has not acknowledged it yet (ledger).
         for (jobID, r) in model.settings.ledger.pending() where !sentIDs.contains(jobID) {
-            let job = model.allJobs.first { $0.id == jobID }
+            let job = model.job(jobID)
             rows.append(MailRow(id: "l\(jobID)", kind: .sent, date: ServerDate.parse(r.sentAt), to: r.to, subject: r.subject,
                                 company: job?.company, title: job?.title, jobID: jobID,
                                 note: "Server-Meldung wird nachgeholt"))

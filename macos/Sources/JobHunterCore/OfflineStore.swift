@@ -186,7 +186,10 @@ public struct PendingQueue: Codable, Sendable, Equatable {
         changes.sorted { ($0.createdAt, $0.seq) < ($1.createdAt, $1.seq) }
     }
 
-    public func changes(for jobID: Int) -> [PendingChange] { ordered.filter { $0.jobID == jobID } }
+    public func changes(for jobID: Int) -> [PendingChange] {
+        // filter first (usually 0 hits) – sorting the whole queue per job made rebuilds O(jobs × queue log queue)
+        changes.filter { $0.jobID == jobID }.sorted { ($0.createdAt, $0.seq) < ($1.createdAt, $1.seq) }
+    }
 
     /// Records a local edit. `base` is the last known server value; it is only used for the
     /// first edit of a field. An edit back to the base value cancels the pending change.
