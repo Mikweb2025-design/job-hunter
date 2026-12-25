@@ -78,6 +78,12 @@ public enum ApplyCategory: String, CaseIterable, Sendable, Identifiable, Hashabl
         job.status == .zuWeit || job.view == "far"
     }
 
+    /// Not shown anywhere in the app: outside the home region and never picked up by the user.
+    /// The status only survives as a guard, so that such jobs are never sent automatically.
+    public static func isHidden(_ job: JobSummary) -> Bool {
+        job.status == .zuWeit || (job.status == .neu && job.view == "far")
+    }
+
     /// Same idea as the server's `outbox.Gate.would_auto_send`: the job would go out by e-mail
     /// once it has a real letter (approved, or auto mode + score + not far + automatic category).
     /// Only these get KI letters by themselves; all others only on request (wish 19.10.).

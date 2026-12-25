@@ -12,7 +12,7 @@ struct InterviewsView: View {
         let entries = Interviews.entries(model.allJobs, now: now)
         let upcoming = entries.filter { [.today, .tomorrow, .week, .later].contains($0.group) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 summary(entries, upcoming: upcoming)
                 if let next = upcoming.first { hero(next) }
                 if entries.isEmpty {
@@ -205,10 +205,12 @@ private struct InterviewCard: View {
         }
     }
 
+    private static let linkPattern = try! NSRegularExpression(pattern: "https?://([^/\\s]+)[^\\s]*")
+
     /// "https://teams.microsoft.com/l/meetup-join/…" → "teams.microsoft.com/…" (the full link is the button above).
     private func shortenLinks(_ text: String) -> String {
-        guard let rx = try? NSRegularExpression(pattern: "https?://([^/\\s]+)[^\\s]*") else { return text }
-        return rx.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1/…")
+        guard text.contains("http") else { return text }
+        return Self.linkPattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1/…")
     }
 
     private func notesBlock(_ job: JobSummary) -> some View {

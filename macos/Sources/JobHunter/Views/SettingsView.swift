@@ -110,6 +110,7 @@ struct SettingsView: View {
         }
         .frame(width: 680, height: 600)
         .onAppear { password = settings.password }
+        .onChange(of: settings.password) { _, new in if password.isEmpty { password = new } }
     }
 
     private var mailTab: some View {

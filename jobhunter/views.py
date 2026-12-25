@@ -8,7 +8,7 @@
 * applied  – "✅ Beworben": status beworben/gespraech/angebot, or a real send was logged.
 * ghosting – "👻 Ghosting": applied more than GHOSTING_DAYS days ago and still no reply.
 * later    – "⏸ Später/Abgelehnt": status absage.
-* far      – "🗺️ Zu weit weg": status zu_weit, or still-open jobs outside
+* far      – internal send guard, not shown as a view since 1.3.0: status zu_weit, or still-open jobs outside
               Berlin/Brandenburg without explicit 100% remote (see jobhunter.location).
               Explicitly marking such a job "interessant" moves it to manual –
               the outbox still never sends it automatically.
@@ -25,7 +25,7 @@ from .db import Database
 from .location import location_ok
 from .outbox import BLOCKER_TEXT, Gate, is_blocked_company, render_email
 
-VIEWS = ("today", "auto", "manual", "applied", "ghosting", "later", "far")
+VIEWS = ("today", "auto", "manual", "applied", "ghosting", "later")
 CATEGORIES = ("auto", "manual", "applied", "ghosting", "later", "far")
 VIEW_LABELS = {
     "today": "Heute zu tun",
@@ -34,7 +34,6 @@ VIEW_LABELS = {
     "applied": "✅ Beworben",
     "ghosting": "👻 Ghosting",
     "later": "⏸ Später/Abgelehnt",
-    "far": "🗺️ Zu weit weg",
 }
 TODAY_LIMIT = 10
 GHOSTING_DAYS = 15

@@ -49,7 +49,7 @@ struct SidebarView: View {
                     Text("Alle").tag(StatusChoice.all)
                     Text("Aktiv (ohne Absagen)").tag(StatusChoice.active)
                     Divider()
-                    ForEach(JobStatus.allCases) { s in
+                    ForEach(JobStatus.selectable) { s in
                         Label(s.label, systemImage: s.symbolName).tag(StatusChoice.only(s))
                     }
                 }
@@ -103,11 +103,10 @@ struct SidebarView: View {
     }
 
     /// "Bewerben" rows: dynamic from `GET /api/v1/views` when the server knows
-    /// `far` (newest servers), otherwise the static four. The far row never has
-    /// any send affordance (neither here nor in its list/detail).
+    /// them, otherwise the static ones.
     @ViewBuilder
     private var bewerbenRows: some View {
-        if let views = model.serverViews, views.order.contains("far") {
+        if let views = model.serverViews, views.order.contains("ghosting") {
             ForEach(views.order, id: \.self) { key in
                 switch key {
                 case "auto":
@@ -125,11 +124,6 @@ struct SidebarView: View {
                 case "later":
                     categoryRow(.later, title: views.labels["later"],
                                 help: "Abgesagt / zurückgestellt")
-                case "far":
-                    Label(views.labels["far"] ?? "Zu weit", systemImage: "mappin.slash")
-                        .badge(model.farJobs.count)
-                        .tag(SidebarItem.far)
-                        .help("Zu weit entfernt – weder E-Mail noch Portal")
                 default:
                     EmptyView()  // today (own row above) and unknown future views
                 }

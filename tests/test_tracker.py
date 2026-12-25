@@ -153,8 +153,8 @@ def test_tracker_columns_kpis_followups_interviews(ctx):
 
     t = _build(db)
     cols = {c["status"]: c for c in t["columns"]}
-    assert list(cols) == ["neu", "interessant", "beworben", "ohne_antwort", "gespraech", "angebot", "absage", "zu_weit"]
-    assert cols["neu"]["count"] == 1 and cols["zu_weit"]["count"] == 1 and cols["absage"]["count"] == 2
+    assert list(cols) == ["neu", "interessant", "beworben", "ohne_antwort", "gespraech", "angebot", "absage"]
+    assert cols["neu"]["count"] == 1 and cols["absage"]["count"] == 2
     assert cols["beworben"]["count"] == 3 and cols["angebot"]["count"] == 0
     k = t["kpis"]
     assert k["applied"] == 5  # waiting, fresh, talk, absage(applied), mail – not the duplicate
@@ -225,8 +225,9 @@ def test_tracker_page_and_followup_actions(ctx):
     db.update_job(j["id"], status="beworben", applied_date=days_ago(15))
     add_job(db, title="Weit weg", company="Z", status="zu_weit")
     html = c.get("/tracker").text
-    for label in ("Neu", "Interessant", "Beworben", "Gespräch", "Angebot", "Absage", "Zu weit"):
+    for label in ("Neu", "Interessant", "Beworben", "Gespräch", "Angebot", "Absage"):
         assert f"<span>{label}</span>" in html
+    assert 'data-status="zu_weit"' not in html
     assert "Nachfass-Job" in html and "Entwurf öffnen" not in html and "Nachfassen" not in html
     assert c.post(f'/jobs/{j["id"]}/follow-up', data={"action": "done"}).status_code in (404, 405)
 

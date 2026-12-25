@@ -148,15 +148,30 @@ struct EmployerRepliesTests {
         #expect(s.processedReplies == nil && s.pendingReplies == nil)
     }
 
-    @Test func replyScriptReadsInboxAndTrashAndToleratesMissingMailbox() {
-        let src = AppleMailAlertReader.replyScriptSource
-        #expect(src.contains("repeat with mbName in {\"INBOX\", \"Posteingang\", \"Archive\", \"Spam\""))
-        #expect(src.contains("set c to source of m"))
-        #expect(src.contains("mailbox (contents of mbName) of acc"))
-        #expect(src.contains("on reply_messages(accountName, daysBack, skipIDs, subjectKeys, senderKeys, maxCount)"))
-        // One date query per mailbox, local subject/sender filter (per-key ``whose`` scans take minutes).
-        #expect(src.contains("messages of mb whose date received ≥ cutoff"))
-        #expect(!src.contains("whose date received ≥ cutoff and subject contains"))
+    @Test func scanScriptIsIncrementalAndNeverFiltersTheWholeMailbox() {
+        let src = MailScanner.scriptSource
+        #expect(src.contains("\"INBOX\", \"Posteingang\", \"Archive\", \"Spam\"") && src.contains("\"Papierkorb\""))
+        #expect(src.contains("message i of mb") && src.contains("knownRun ≥ limit"))
+        #expect(!src.contains("whose"))     // a `whose` query blocks Mail for 40 s on a 21,000-message INBOX
+        #expect(src.contains("date sent") && src.contains("gesendet") && src.contains("to recipients"))
+    }
+
+    @Test func scanOutOfTimeReturnsABookmark() {
+        func list(_ v: [String]) -> NSAppleEventDescriptor {
+            let l = NSAppleEventDescriptor.list()
+            for (i, t) in v.enumerated() { l.insert(NSAppleEventDescriptor(string: t), at: i + 1) }
+            return l
+        }
+        let all = NSAppleEventDescriptor.list()
+        all.insert(list(["<a>", "-60", "x@y.de", "Hallo", "Text", "", "in"]), at: 1)
+        all.insert(list(["@resume", "24", "31", "INBOX"]), at: 2)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let p = MailScanner.pass(from: all, days: 3, now: now)
+        #expect(p.mails.map(\.id) == ["<a>"] && p.mails[0].receivedAt == now.addingTimeInterval(-60))
+        #expect(p.next == .init(days: 3, box: 24, index: 31, name: "INBOX", setAt: now))
+        #expect(p.next!.stopAfterKnown(now: now.addingTimeInterval(10)) == 15)
+        #expect(p.next!.stopAfterKnown(now: now.addingTimeInterval(7200)) == MailScanner.maxPerMailbox)
+        #expect(MailScanner.pass(from: .list(), days: 3, now: now) == .init(mails: []))
     }
 
     @Test func releaseVersionsAndVersionFile() throws {
@@ -193,15 +208,70 @@ struct SentMailTests {
         #expect(EmployerReplyFilter.firstForeignRecipient("Ich <info@daniele-michelin.com>, ", ownAddresses: ["info@daniele-michelin.com"]) == nil)
     }
 
-    @Test func sentScriptReadsSentMailboxes() {
-        let s = AppleMailAlertReader.sentScriptSource
-        #expect(s.contains("date sent") && s.contains("gesendet") && s.contains("to recipients"))
-    }
-
     @Test func outgoingMailEncodesDirection() throws {
         let m = EmployerReplyMail(messageId: "<a>", sender: "x <a@b.de>", subject: "Bewerbung", body: "hi",
                                   receivedAt: .now, direction: "out")
         let json = String(decoding: try APIClient.encoder.encode(m), as: UTF8.self)
         #expect(json.contains("\"direction\":\"out\""))
+    }
+}
+
+@Suite("Einladungen mit beliebigem Betreff")
+struct InvitationTests {
+    static let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VTIMEZONE\nTZID:W. Europe Standard Time\nBEGIN:STANDARD\n"
+        + "DTSTART:16010101T030000\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Max Muster - Meet Erika\n"
+        + "DTSTART;TZID=W. Europe Standard Time:20261228T151500\nEND:VEVENT\nEND:VCALENDAR\n"
+
+    private func bookings(_ ics: String = ics) -> ScannedMail {
+        let source = "From: Erika BEISPIEL <erika@example.com>\nSubject: Max Muster - Meet Erika\n"
+            + "Content-Type: multipart/alternative;\n\tboundary=\"_000_x_\"\n\n--_000_x_\nContent-Type: text/plain; charset=UTF-8\n\n"
+            + "Diese Besprechung wurde geplant.\n--_000_x_\nContent-Type: text/calendar; charset=\"utf-8\"; method=REQUEST\n"
+            + "Content-Transfer-Encoding: base64\n\n" + Data(ics.utf8).base64EncodedString() + "\n--_000_x_--\n"
+        return ScannedMail(id: "<b>", receivedAt: .now, sender: "Erika BEISPIEL <erika@example.com>",
+                           subject: "Max Muster - Meet Erika",
+                           content: "Diese Besprechung wurde über die Buchungsseite geplant.\nhttps://teams.microsoft.com/meet/1",
+                           source: source)
+    }
+
+    @Test func bookingsInvitationIsReadWithItsDate() async throws {
+        let r = ScannedMailReader([bookings()])
+        let got = try await r.replyMessages(account: "a", daysBack: 14, skipIDs: [], senderKeys: [], maxCount: 9)
+        #expect(got.count == 1)
+        #expect(got.first?.source.hasPrefix("Termin: 28.12.2026 15:15 Uhr\n") == true)
+        #expect(try await r.alertMessages(account: "a", daysBack: 14, skipIDs: []).isEmpty)
+        #expect(try await r.replyMessages(account: "a", daysBack: 14, skipIDs: ["<b>"], senderKeys: [], maxCount: 9).isEmpty)
+    }
+
+    @Test func calendarTimesAreConvertedToBerlin() {
+        func line(_ dtstart: String) -> String? {
+            CalendarInvite.parse(ics: "BEGIN:VEVENT\nDTSTART\(dtstart)\nEND:VEVENT")?.line
+        }
+        #expect(line(":20260105T140000Z") == "Termin: 05.01.2026 15:00 Uhr")
+        #expect(line(";TZID=Europe/Berlin:20260705T140000") == "Termin: 05.07.2026 14:00 Uhr")
+        #expect(line(";TZID=GMT Standard Time:20260105T140000") == "Termin: 05.01.2026 15:00 Uhr")
+        #expect(line(";VALUE=DATE:20260105") == nil)
+        #expect(CalendarInvite.parse(ics: Self.ics.replacingOccurrences(of: "REQUEST", with: "CANCEL"))?.line == nil)
+    }
+
+    @Test func newslettersWithMeetingLinksStayOut() async throws {
+        let body = "Unser Webinar: https://zoom.us/j/1"
+        let news = ScannedMail(id: "<n>", receivedAt: .now, sender: "x@y.de", subject: "Neues im Januar", content: body,
+                               source: "From: x@y.de\nList-Unsubscribe: <u>\n\n" + body)
+        let person = ScannedMail(id: "<p>", receivedAt: .now, sender: "x@y.de", subject: "Hallo", content: body,
+                                 source: "From: x@y.de\n\n" + body)
+        let got = try await ScannedMailReader([news, person]).replyMessages(account: "a", daysBack: 1, skipIDs: [], senderKeys: [], maxCount: 9)
+        #expect(got.map(\.id) == ["<p>"])
+    }
+
+    @Test func failedScanIsReportedAndSeenMailsAreRemembered() async {
+        await #expect(throws: (any Error).self) {
+            try await ScannedMailReader([], error: "x").replyMessages(account: "a", daysBack: 1, skipIDs: [], senderKeys: [], maxCount: 1)
+        }
+        var s = JobAlertState()
+        s.parserVersion = JobAlertParser.version
+        s.markScanned(["<1>"])
+        #expect(s.knownMailIDs == ["<1>"])
+        s.parserVersion = 1
+        #expect(s.knownMailIDs.isEmpty)     // improved parser: alert mails are read again
     }
 }

@@ -16,7 +16,7 @@ struct JobActionsMenu: View {
             Text("\(ids.count) Stellen ausgewählt")
         }
         Menu("Status setzen") {
-            ForEach(JobStatus.allCases) { s in
+            ForEach(JobStatus.selectable) { s in
                 Button {
                     if s == .absage {
                         model.reasonSheetJobIDs = ids
@@ -52,7 +52,6 @@ struct JobActionsMenu: View {
             Button("Als beworben markieren") { model.setStatus(ids: ids, .beworben) }
         }
         Divider()
-        Button("Zu weit (nicht bewerben)") { model.setStatus(ids: ids, .zuWeit) }
         Button("Duplikat ausblenden") { model.markDuplicate(ids: ids) }
             .help("Status Absage mit Grund „Duplikat“ – zählt nicht als Antwort")
         Button(ids.count > 1 ? "KI-Anschreiben für \(ids.count) Stellen schreiben" : "KI-Anschreiben schreiben") {
@@ -225,7 +224,7 @@ struct JobCommands: Commands {
         CommandMenu("Stelle") {
             let ids = model.actionJobIDs
             Menu("Status setzen") {
-                // Same order as the Kanban columns: ⌥⌘1 Neu … ⌥⌘7 Zu weit.
+                // Same order as the Kanban columns: ⌥⌘1 Neu … ⌥⌘6 Absage.
                 ForEach(Array(Tracker.columns.enumerated()), id: \.element) { i, s in
                     Button(s.label) {
                         if s == .absage { model.reasonSheetJobIDs = ids } else { model.setStatus(ids: ids, s) }
@@ -252,8 +251,6 @@ struct JobCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(ids.count != 1)
             Divider()
-            Button("Zu weit") { model.setStatus(ids: ids, .zuWeit) }
-                .disabled(ids.isEmpty)
             Button("Duplikat ausblenden") { model.markDuplicate(ids: ids) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(ids.isEmpty)

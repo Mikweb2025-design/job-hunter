@@ -63,7 +63,7 @@ struct JobDetailView: View {
 
     private func content(_ d: JobDetail) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {     // only the visible boxes are laid out
                 header(d)
                 applyBox(d)
                 if !model.pendingChanges(for: jobID).isEmpty {
@@ -98,7 +98,6 @@ struct JobDetailView: View {
             .padding(20)
             .frame(maxWidth: 900, alignment: .leading)
         }
-        .navigationTitle(d.summary.title)
         .disabled(busy)
         .onDisappear { waitingForLetter?.cancel() }
     }
@@ -526,12 +525,12 @@ struct JobDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 16) {
                     Picker("Status", selection: statusBinding(d)) {
-                        ForEach(JobStatus.allCases) { s in
+                        ForEach(s.status == .zuWeit ? JobStatus.allCases : JobStatus.selectable) { s in
                             Label(s.label, systemImage: s.symbolName).tag(s)
                         }
                     }
                     .frame(maxWidth: 240)
-                    .help("⌥⌘1 … ⌥⌘7")
+                    .help("⌥⌘1 … ⌥⌘6")
 
                     Toggle("Beworben am", isOn: $hasAppliedDate)
                     DatePicker("Beworben am", selection: $appliedDate, displayedComponents: .date)

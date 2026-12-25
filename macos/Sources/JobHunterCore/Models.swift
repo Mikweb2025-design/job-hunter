@@ -9,6 +9,9 @@ public enum JobStatus: String, CaseIterable, Codable, Sendable, Identifiable, Ha
     /// Newer servers (rebuild 07.10.2026); older ones answer PATCH with 422.
     case zuWeit = "zu_weit"
 
+    /// Statuses offered in the UI (`zu_weit` is only an internal send guard since 1.3.0).
+    public static let selectable: [JobStatus] = allCases.filter { $0 != .zuWeit }
+
     public var id: String { rawValue }
 
     public var label: String {

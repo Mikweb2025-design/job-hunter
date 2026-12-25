@@ -64,7 +64,7 @@ struct TrackerTests {
                 == "Rückmeldung nach dem Gespräch abwarten")
         #expect(Tracker.nextStep(try job(1, status: "angebot"), now: now) == "Angebot prüfen und antworten")
         #expect(Tracker.nextStep(try job(1, status: "absage", reason: "duplikat"), now: now) == "Abgeschlossen (Duplikat)")
-        #expect(Tracker.nextStep(try job(1, status: "zu_weit"), now: now) == "Kein Umzug – nicht bewerben")
+        #expect(Tracker.nextStep(try job(1, status: "zu_weit"), now: now) == "Abgeschlossen")
     }
 
     @Test func metricsKPIsWeeksAndSources() throws {

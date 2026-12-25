@@ -590,8 +590,9 @@ def test_unmatched_einladung_creates_tracked_job_with_interview(ctx):
     _, _, db = ctx
     add_job(db, title="Support Consultant", company="Beispiel Software Group", status="zu_weit")
     add_job(db, title="Software Support", company="Beispiel Software Group", status="zu_weit")
-    out = replies.record_replies(db, [item("<w@x>", "Beispiel Software Group <karriere@beispiel.de>",
-                                           "Unser Termin zum Kennenlernen", EINLADUNG_TERMIN)])
+    mail = item("<w@x>", "Beispiel Software Group <karriere@beispiel.de>", "Unser Termin zum Kennenlernen", EINLADUNG_TERMIN)
+    mail.received_at = "2026-12-15T10:00:00+00:00"      # before the appointment in the text
+    out = replies.record_replies(db, [mail])
     assert out["kinds"] == {"einladung": 1} and len(out["matched"]) == 1
     job = db.get_job(out["matched"][0])
     assert job["status"] == "gespraech" and job["interview_at"] == "2026-12-21T10:00"
@@ -710,3 +711,18 @@ def test_sent_mail_matches_by_recipient_domain_and_subject_title(ctx):
         sent("<s4@x>", "<karriere@hostingbeispiel.de>", "Bewerbung als Linux System Engineer"),
     ])
     assert out["matched"] == [a["id"], b["id"]]
+
+
+def test_bookings_invitation_with_any_subject_sets_the_interview_date(ctx):
+    """"Max Muster - Meet Erika" (Microsoft Bookings): the Mac app puts the calendar date in the first line."""
+    _, _, db = ctx
+    j = add_job(db, title="Technical Support", company="BEISPIELTEC CNEE (ex. alt.one)", status="gespraech")
+    body = ("Termin: 28.12.2026 15:15 Uhr\n\nDiese Besprechung wurde über die Buchungsseite von Erika BEISPIEL geplant.\n\n"
+            "Microsoft Teams-Besprechung\nTeilnehmen: https://teams.microsoft.com/meet/1?p=x\nBenötigen Sie Hilfe?")
+    mail = item("<bk@x>", "Erika BEISPIEL <erika.beispiel@beispieltec.com>", "Max Muster - Meet Erika", body)
+    mail.received_at = "2026-12-24T10:11:47+00:00"
+    out = replies.record_replies(db, [mail])
+    job = db.get_job(j["id"])
+    assert out["matched"] == [j["id"]] and out["kinds"] == {"einladung": 1}
+    assert job["interview_at"] == "2026-12-28T15:15" and "teams.microsoft.com/meet/1" in job["notes"]
+    assert not job["docs_requested"]

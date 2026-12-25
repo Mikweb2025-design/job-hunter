@@ -15,7 +15,7 @@ import Foundation
 public enum Tracker {
     public static let followUpDays = 10
     /// Kanban order: the pipeline from left to right, the closed ones at the end.
-    public static let columns: [JobStatus] = [.neu, .interessant, .beworben, .gespraech, .angebot, .absage, .zuWeit]
+    public static let columns: [JobStatus] = [.neu, .interessant, .beworben, .gespraech, .angebot, .absage]
 
     public enum CloseReason: String, CaseIterable, Sendable, Identifiable {
         case duplikat, keinInteresse = "kein_interesse", stelleBesetzt = "stelle_besetzt",
@@ -209,7 +209,6 @@ public enum Tracker {
     public static func nextStep(_ job: JobSummary, category: ApplyCategory? = nil, now: Date = .now) -> String {
         switch job.status {
         case .neu, .interessant:
-            if ApplyCategory.isFar(job) { return "Zu weit weg – nur bei Interesse manuell" }
             if category == .automatic { return "Wird per E-Mail beworben (Regeln im Postausgang)" }
             return "Manuell über das Portal bewerben"
         case .beworben where !openRequests(job).isEmpty, .gespraech where !openRequests(job).isEmpty:
@@ -227,7 +226,7 @@ public enum Tracker {
         case .absage:
             if let r = job.closeReason.flatMap(CloseReason.init(rawValue:)) { return "Abgeschlossen (\(r.label))" }
             return "Abgeschlossen"
-        case .zuWeit: return "Kein Umzug – nicht bewerben"
+        case .zuWeit: return "Abgeschlossen"
         }
     }
 

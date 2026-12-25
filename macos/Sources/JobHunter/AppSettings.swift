@@ -162,13 +162,35 @@ final class AppSettings {
         if let env = ProcessInfo.processInfo.environment["JOBHUNTER_PASSWORD"], !env.isEmpty {
             password = env
             passwordFromEnvironment = true
-        } else {
-            password = username.isEmpty ? "" : (Keychain.password(account: username) ?? "")
-            passwordFromEnvironment = false
+            return
+        }
+        passwordFromEnvironment = false
+        passwordLoad?.cancel()
+        passwordLoad = nil
+        password = ""
+        guard !username.isEmpty else { return }
+        // After an update macOS asks once whether the app may read the item. On the main thread the
+        // whole app would hang (beach ball, no window) until that question is answered.
+        let account = username
+        passwordLoad = Task { [weak self] in
+            let stored = await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: Keychain.password(account: account)) }
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.password = stored ?? ""
+            self.passwordLoad = nil
         }
     }
 
+    @ObservationIgnored private var passwordLoad: Task<Void, Never>?
+
+    /// Returns once the stored password was read (or the user declined).
+    func waitForPassword() async { await passwordLoad?.value }
+
     func setPassword(_ value: String) throws {
+        if value.isEmpty, passwordLoad != nil { return }    // not read yet: an empty field must not delete it
+        passwordLoad?.cancel()
+        passwordLoad = nil
         if !passwordFromEnvironment {
             try Keychain.setPassword(value, account: username)
         }

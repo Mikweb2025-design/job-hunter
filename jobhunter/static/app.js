@@ -204,7 +204,7 @@
         const st = $('#bulk-status').value;
         if (!st) { toast('Bitte einen Status wählen.', 'err'); return; }
         body.status = st;
-      } else if (kind === 'zu_weit') { body.status = 'zu_weit'; }
+      }
       else if (kind === 'duplikat') {
         if (!confirm(ids.length + ' Stelle(n) als Duplikat ausblenden (Status Absage, Grund „Duplikat“)?')) return;
         body.status = 'absage'; body.close_reason = 'duplikat';

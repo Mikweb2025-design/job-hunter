@@ -40,7 +40,7 @@ STATUS_LABELS = {
     "absage": "Absage", "angebot": "Angebot", "zu_weit": "Zu weit",
 }
 # Kanban order: the pipeline from left to right, the closed ones at the end.
-COLUMN_ORDER = ("neu", "interessant", "beworben", "gespraech", "angebot", "absage", "zu_weit")
+COLUMN_ORDER = ("neu", "interessant", "beworben", "gespraech", "angebot", "absage")
 HISTORY_SOURCES = {"tracker": "Tracker", "email": "E-Mail-Versand", "system": "Automatisch",
                    "backfill": "Übernommen", "bulk": "Mehrfachauswahl"}
 
@@ -153,8 +153,6 @@ def next_step(job: dict, sent: dict[int, dict], today: date, now: datetime | Non
         view = job.get("view")
         if view == "auto":
             return "Wird per E-Mail beworben (Regeln im Postausgang)"
-        if view == "far":
-            return "Zu weit weg – nur bei Interesse manuell"
         return "Manuell über das Portal bewerben"
     req = open_requests(job)
     if req and st in ("beworben", "gespraech"):
@@ -176,7 +174,7 @@ def next_step(job: dict, sent: dict[int, dict], today: date, now: datetime | Non
         reason = CLOSE_REASON_LABELS.get(job.get("close_reason") or "")
         return f"Abgeschlossen ({reason})" if reason else "Abgeschlossen"
     if st == "zu_weit":
-        return "Kein Umzug – nicht bewerben"
+        return "Abgeschlossen"
     return ""
 
 
@@ -274,6 +272,8 @@ def build(db: Database, jobs: list[dict], applicant_name: str = "", today: date 
     cards_by: dict[str, list[dict]] = {s: [] for s in board_order}
     for j in jobs:
         group = j["status"]
+        if group not in cards_by or j.get("view") == "far":
+            continue    # outside the home region: internal send guard, not part of the tracker
         c = card(j, sent, today)
         applied = applied_day(j, sent)
         if group == "beworben" and applied and is_applied(j, sent) and not open_requests(j) and not j.get("interview_at"):

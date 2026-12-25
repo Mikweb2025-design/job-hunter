@@ -7,7 +7,7 @@
 {%- endmacro %}
 {% macro status_select(j) -%}
 <select class="quick-status" data-id="{{ j.id }}" data-current="{{ j.status }}" aria-label="Status von {{ j.title }}">
-  {% for s in STATUSES %}<option value="{{ s }}" {% if j.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
+  {% for s in STATUSES if s != 'zu_weit' or j.status == s %}<option value="{{ s }}" {% if j.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
 </select>
 {%- endmacro %}
 {% block content %}
@@ -27,7 +27,7 @@
 <section class="toolbar">
   <div class="status-chips">
     <a class="chip {% if not f.status %}active{% endif %}" href="{{ base }}/">{{ t('all') }}</a>
-    {% for s in STATUSES %}
+    {% for s in STATUSES if s != 'zu_weit' %}
       <a class="chip st-{{ s }} {% if f.status == s %}active{% endif %}" href="{{ base }}/?status={{ s }}">{{ t('st_' ~ s) }} <span class="count">{{ counts.get(s, 0) }}</span></a>
     {% endfor %}
   </div>
@@ -52,7 +52,7 @@
     <select name="status">
       <option value="">{{ t('all') }}</option>
       <option value="aktiv" {% if f.status == 'aktiv' %}selected{% endif %}>{{ t('active') }}</option>
-      {% for s in STATUSES %}<option value="{{ s }}" {% if f.status == s %}selected{% endif %}>{{ t('st_' ~ s) }}</option>{% endfor %}
+      {% for s in STATUSES if s != 'zu_weit' %}<option value="{{ s }}" {% if f.status == s %}selected{% endif %}>{{ t('st_' ~ s) }}</option>{% endfor %}
     </select>
   </label>
   <label>{{ t('min_score') }}
@@ -86,10 +86,9 @@
   <strong id="bulk-count">0 ausgewählt</strong>
   <select id="bulk-status" aria-label="Status für die Auswahl">
     <option value="">Status …</option>
-    {% for s in STATUSES %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}</option>{% endfor %}
+    {% for s in STATUSES if s != 'zu_weit' %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}</option>{% endfor %}
   </select>
   <button type="button" data-bulk="status">Setzen</button>
-  <button type="button" class="ghost" data-bulk="zu_weit">🗺️ Zu weit</button>
   <button type="button" class="ghost" data-bulk="duplikat" title="Status Absage mit Grund „Duplikat“ – zählt nicht als Antwort">🗑 Duplikat ausblenden</button>
   <button type="button" class="ghost" data-bulk="letters" {% if not ki().enabled %}disabled title="Keine KI konfiguriert"{% endif %}>🤖 KI-Anschreiben</button>
   <button type="button" class="ghost" id="bulk-clear">Auswahl aufheben</button>

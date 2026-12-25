@@ -2,35 +2,42 @@ import Charts
 import JobHunterCore
 import SwiftUI
 
-/// Application tracker: Kanban with all 7 statuses (drag & drop, context menu, ⌥⌘1…7),
+/// Application tracker: Kanban with all statuses (drag & drop, context menu, ⌥⌘1…6),
 /// KPIs/funnel, charts per week and per source, follow-ups ("Nachfassen") and upcoming interviews.
 /// Works offline on the cached jobs; changes go through the offline edit queue.
 struct TrackerView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("trackerShowClosed") private var showClosed = true
     @AppStorage("trackerShowNew") private var showNew = true
-    /// Cards shown per column before "weitere …" (neu/zu_weit can have hundreds).
-    /// "Neu", "Zu weit" and "Absage" hold hundreds of cards nobody scans; the active pipeline shows more.
+    /// Cards shown per column before "weitere …" (neu can have hundreds).
+    /// "Neu" and "Absage" hold hundreds of cards nobody scans; the active pipeline shows more.
     private func perColumn(_ status: JobStatus) -> Int {
         switch status {
         case .neu, .zuWeit, .absage: 6
-        default: 30
+        default: 12
         }
     }
     /// KPIs/charts are recomputed only when the job set changed (not on every redraw).
     @State private var memo = TrackerMemo()
 
+    /// Swift Charts are slow to set up: draw the page first, the charts a moment later.
+    @State private var showCharts = false
+
     var body: some View {
         let jobs = model.trackerJobs
         let metrics = memo.metrics(generation: model.derivedGeneration) { Tracker.metrics(jobs, sourceLabel: sourceLabel) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {     // the Kanban below the fold is built when scrolled to
                 kpis(metrics)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)],
                           alignment: .leading, spacing: 12) {
-                    weeklyChart(metrics)
-                    sourceChart(metrics)
-                    funnel(metrics)
+                    if showCharts {
+                        weeklyChart(metrics)
+                        sourceChart(metrics)
+                        funnel(metrics)
+                    } else {
+                        ForEach(0..<3, id: \.self) { _ in Color.clear.frame(height: 190) }
+                    }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 12, alignment: .top)],
                           alignment: .leading, spacing: 12) {
@@ -44,6 +51,10 @@ struct TrackerView: View {
             .padding(16)
         }
         .navigationTitle("Tracker")
+        .task {
+            try? await Task.sleep(for: .milliseconds(120))
+            showCharts = true
+        }
         .navigationSubtitle(subtitle(metrics))
         .searchable(text: Bindable(model).filter.query, placement: .toolbar, prompt: "Titel, Firma, Text")
         .overlay {
@@ -276,17 +287,17 @@ struct TrackerView: View {
     private var kanbanHeader: some View {
         HStack {
             Text("Pipeline").font(.headline)
-            Text("Karten ziehen oder Rechtsklick › Status · ⌥⌘1…7 setzt den Status der ausgewählten Stelle")
+            Text("Karten ziehen oder Rechtsklick › Status · ⌥⌘1…6 setzt den Status der ausgewählten Stelle")
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
             Toggle("Neu", isOn: $showNew).toggleStyle(.checkbox)
-            Toggle("Absage & Zu weit", isOn: $showClosed).toggleStyle(.checkbox)
+            Toggle("Absage", isOn: $showClosed).toggleStyle(.checkbox)
         }
     }
 
     private func kanban(_ jobs: [JobSummary]) -> some View {
         let statuses = Tracker.columns.filter { s in
-            (showNew || s != .neu) && (showClosed || (s != .absage && s != .zuWeit))
+            (showNew || s != .neu) && (showClosed || s != .absage)
         }
         return ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
@@ -296,7 +307,7 @@ struct TrackerView: View {
                                  onShowAll: { showAll(status) })
                     if status == .beworben {
                         KanbanColumn(status: status, jobs: items.filter { Tracker.waitingOverThreeWeeks($0) },
-                                     limit: Int.max, onShowAll: {}, automatic: true)
+                                     limit: 12, onShowAll: {}, automatic: true)
                     }
                 }
             }
@@ -360,6 +371,8 @@ private struct KanbanColumn: View {
     var automatic = false
     private var heading: String { automatic ? "Keine Antwort seit über 3 Wochen" : status.label }
     @State private var targeted = false
+    /// Additional cards shown by „weitere anzeigen“.
+    @State private var extra = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -372,12 +385,15 @@ private struct KanbanColumn: View {
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(statusTint(status).opacity(0.14))
             LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(jobs.prefix(limit)) { job in
+                ForEach(jobs.prefix(limit + extra)) { job in
                     KanbanCard(job: job)
                 }
-                if jobs.count > limit {
-                    Button("+ \(jobs.count - limit) weitere in der Liste …", action: onShowAll)
-                        .buttonStyle(.link).font(.caption).padding(.vertical, 4)
+                if jobs.count > limit + extra {
+                    Button("+ \(jobs.count - limit - extra) weitere anzeigen") { extra += 20 }
+                        .buttonStyle(.link).font(.caption).padding(.top, 4)
+                    if !automatic {
+                        Button("Alle in der Liste …", action: onShowAll).buttonStyle(.link).font(.caption)
+                    }
                 }
                 if jobs.isEmpty {
                     Text(automatic ? "Keine überfälligen Bewerbungen." : "Leer – Karte hierher ziehen").font(.caption).foregroundStyle(.secondary)

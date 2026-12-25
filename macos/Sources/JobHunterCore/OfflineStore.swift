@@ -418,6 +418,7 @@ public enum SyncEngine {
 public final class LocalStore: @unchecked Sendable {
     public let directory: URL
     private let lock = NSLock()
+    private var lastSaved: CacheSnapshot?
 
     public init(directory: URL = LocalStore.defaultDirectory) {
         self.directory = directory
@@ -471,7 +472,15 @@ public final class LocalStore: @unchecked Sendable {
     }
 
     public func saveSnapshot(_ snapshot: CacheSnapshot) throws {
+        // Every refresh rewrote the 6 MB file (2 GB a day). Unchanged data is written once an hour.
+        let unchanged = lock.withLock { () -> Bool in
+            guard var last = lastSaved, snapshot.savedAt.timeIntervalSince(last.savedAt) < 3600 else { return false }
+            last.savedAt = snapshot.savedAt
+            return last == snapshot
+        }
+        guard !unchanged else { return }
         try write(Self.encoder.encode(snapshot), to: cacheURL)
+        lock.withLock { lastSaved = snapshot }
     }
 
     public func loadQueue() -> PendingQueue {

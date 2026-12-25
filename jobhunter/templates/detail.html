@@ -30,7 +30,7 @@
   <a class="button ghost" href="{{ base }}/jobs/{{ job.id }}/anschreiben" target="_blank" rel="noopener">📄 PDF</a>
   <label class="inline statuspick">Status
     <select id="status-select" class="quick-status" data-id="{{ job.id }}" data-current="{{ job.status }}" data-reload="1">
-      {% for s in STATUSES %}<option value="{{ s }}" {% if job.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
+      {% for s in STATUSES if s != 'zu_weit' or job.status == s %}<option value="{{ s }}" {% if job.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
     </select></label>
   {% if job.view in ('auto', 'manual') %}
   <form method="post" action="{{ base }}/jobs/{{ job.id }}/mark-applied"><button type="submit" class="ghost">✅ Als beworben markieren</button></form>
@@ -137,7 +137,7 @@
         <input type="hidden" name="back" value="detail">
         <label>{{ t('status') }}
         <select name="status" id="tracker-status">
-          {% for s in STATUSES %}<option value="{{ s }}" {% if job.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
+          {% for s in STATUSES if s != 'zu_weit' or job.status == s %}<option value="{{ s }}" {% if job.status == s %}selected{% endif %}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
         </select></label>
         <label class="reason-field" {% if job.status != 'absage' %}hidden{% endif %}>Grund (bei Absage)
           <select name="close_reason">

@@ -72,10 +72,13 @@ public enum Interviews {
         weekdays[(Tracker.calendar.component(.weekday, from: date) - 1) % 7]
     }
 
+    // NSDataDetector is thread-safe and expensive to create (it was built for every card and redraw).
+    nonisolated(unsafe) private static let linkDetector =
+        try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
     /// Links in the notes (video call, booking page) – meeting links first.
     public static func links(in notes: String?) -> [URL] {
-        guard let notes, !notes.isEmpty,
-              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        guard let notes, !notes.isEmpty, notes.contains("http"), let detector = linkDetector else { return [] }
         let ns = notes as NSString
         let urls = detector.matches(in: notes, range: NSRange(location: 0, length: ns.length)).compactMap(\.url)
             .filter { $0.scheme == "http" || $0.scheme == "https" }

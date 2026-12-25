@@ -131,7 +131,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         follow = 0
         for j in jobs:
             counts[j["view"]] += 1
-            if j["view"] not in ("applied", "ghosting", "later") and (j.get("fetched_at") or "") >= cutoff:
+            if j["view"] not in ("applied", "ghosting", "later", "far") and (j.get("fetched_at") or "") >= cutoff:
                 recent += 1
             if tracker.follow_up_due(j, sent, today_d):
                 follow += 1
@@ -223,6 +223,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         jobs = db.list_jobs(status=f["status"] or None, min_score=min_score, source=f["source"] or None,
                             since=since_iso, q=f["q"] or None, limit=100000 if f.get("view") else 500)
         annotate(jobs, real_sent_ids(db), settings.send.blocklist)
+        if f.get("view") != "far" and f["status"] != "zu_weit":
+            jobs = [j for j in jobs if j["view"] != "far"]      # internal send guard, never listed
         if f.get("view") == "recent":
             # "Neu": open jobs found/imported recently, newest first (like the Mac app).
             jobs = sorted([j for j in jobs if j["view"] not in ("applied", "ghosting", "later")],

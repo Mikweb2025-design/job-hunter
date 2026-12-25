@@ -42,7 +42,6 @@
     <a class="vtab minor {% if active_view == 'ghosting' %}active{% endif %}" href="{{ base }}/?view=ghosting" {% if active_view == 'ghosting' %}aria-current="page"{% endif %}>👻 Ghosting <span class="count">{{ vc.ghosting }}</span></a>
     <a class="vtab minor {% if active_view == 'applied' %}active{% endif %}" href="{{ base }}/?view=applied">✅ Beworben <span class="count">{{ vc.applied }}</span></a>
     <a class="vtab minor {% if active_view == 'later' %}active{% endif %}" href="{{ base }}/?view=later">⏸ Später <span class="count">{{ vc.later }}</span></a>
-    <a class="vtab minor {% if active_view == 'far' %}active{% endif %}" href="{{ base }}/?view=far">🗺️ Zu weit <span class="count">{{ vc.far }}</span></a>
   </nav>
   {% set k = ki() %}
   <div class="kibar" id="kibar" {% if not k.busy %}hidden{% endif %} role="status" aria-live="polite">

@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
-    case today, recent, automatic, manual, applied, ghosting, later, far, jobs, tracker, interviews, outbox
+    case today, recent, automatic, manual, applied, ghosting, later, jobs, tracker, interviews, outbox
     var id: String { rawValue }
 
     var category: ApplyCategory? {
@@ -87,7 +87,6 @@ final class AppModel {
         var byCategory: [ApplyCategory: [JobSummary]] = [:]  // list filter applied
         var today: [JobSummary] = []
         var recent: [JobSummary] = []
-        var far: [JobSummary] = []
         var tracker: [JobSummary] = []
         var interviewBadge = 0
         var templateLetters: [JobSummary] = []
@@ -133,7 +132,7 @@ final class AppModel {
     private(set) var isImportingAlerts = false
     private(set) var lastAlertOutcome: JobAlertOutcome?
     private(set) var lastReplyOutcome: EmployerReplyOutcome?
-    let alertReader: AlertMailReading
+    let alertReader: MailScanning
 
     var filter = JobFilter() {
         didSet { if filter != oldValue { rebuildLists() } }
@@ -144,7 +143,7 @@ final class AppModel {
     private var saveTask: Task<Void, Never>?
 
     init(settings: AppSettings, mailSender: MailSending = AppleMailSender(), store: LocalStore? = nil,
-         alertReader: AlertMailReading = AppleMailAlertReader()) {
+         alertReader: MailScanning = AppleMailAlertReader()) {
         self.settings = settings
         self.mailSender = mailSender
         self.alertReader = alertReader
@@ -186,7 +185,20 @@ final class AppModel {
     private func loadLocalState() {
         queue = store.loadQueue()
         alertState = store.loadAlertState()
-        guard let snap = store.loadSnapshot(), snap.serverURL == serverKey else {
+        // Decoding the 6 MB cache on the main thread froze the start; `refresh()` waits for this task.
+        let store = self.store
+        snapshotLoad?.cancel()
+        snapshotLoad = Task { [weak self] in
+            let snap = await Task.detached(priority: .userInitiated) { store.loadSnapshot() }.value
+            guard !Task.isCancelled else { return }
+            self?.apply(snap)
+        }
+    }
+
+    private var snapshotLoad: Task<Void, Never>?
+
+    private func apply(_ snap: CacheSnapshot?) {
+        guard let snap, snap.serverURL == serverKey else {
             rebuildLists()
             return
         }
@@ -245,7 +257,8 @@ final class AppModel {
 
     private func rebuildLists() {
         let t0 = PerfLog.now()
-        allJobs = serverJobs.map(localize)
+        let all = serverJobs.lazy.map(localize).filter { !ApplyCategory.isHidden($0) }
+        allJobs = Array(all)
         jobs = allJobs.filter { filter.matches($0, description: details[$0.id]?.description) }
         highScoreNew = NewJobDetector.highScoreUntriaged(allJobs, threshold: settings.notifyThreshold)
         derived = computeDerived()
@@ -272,8 +285,6 @@ final class AppModel {
         }
         d.tracker = matching
         d.today = ApplyCategory.todayManual(matching, blocklist: blocklist, limit: 10, now: now)
-        d.far = matching.filter(ApplyCategory.isFar)
-            .sorted { ($0.score, $0.fetchedAt) > ($1.score, $1.fetchedAt) }
         // "Neu": parse each date once, then sort on plain values.
         let cutoff = now.addingTimeInterval(-Double(Self.recentDays) * 86_400)
         var fresh: [(date: Date, job: JobSummary)] = []
@@ -316,9 +327,6 @@ final class AppModel {
     /// Server views (`GET /api/v1/views`); nil when offline or on older servers
     /// (the sidebar then falls back to static tabs).
     private(set) var serverViews: ServerViews?
-    /// "Zu weit": user-marked (`zu_weit`) or server-classified (`view == far`).
-    /// Never auto-sent, never portal-pushed (no send button anywhere on this list).
-    var farJobs: [JobSummary] { derived.far }
     /// Days shown in "Neu" (newly found / imported jobs, newest first).
     static let recentDays = 3
 
@@ -331,7 +339,6 @@ final class AppModel {
         switch item {
         case .today: return todayJobs
         case .recent: return recentJobs
-        case .far: return farJobs
         default: return jobs
         }
     }
@@ -395,7 +402,7 @@ final class AppModel {
             PerfLog.mark("tour done")
             return
         }
-        let items: [SidebarItem] = [.today, .recent, .automatic, .manual, .applied, .ghosting, .later, .far, .jobs,
+        let items: [SidebarItem] = [.today, .recent, .automatic, .manual, .applied, .ghosting, .later, .jobs,
                                     .interviews, .tracker, .outbox, .jobs]
         for round in 1...2 {
             for item in items {
@@ -436,12 +443,14 @@ final class AppModel {
     /// Full refresh: replay pending edits, then stats + all jobs (+ notifications), send state,
     /// outbox processing. On failure the cached data stays visible.
     func refresh() async {
+        await settings.waitForPassword()
         guard let client else {
             connection = .notConfigured
             return
         }
         guard !isLoading else { return }
         isLoading = true
+        await snapshotLoad?.value      // never overwrite the cache before it was read
         let t0 = PerfLog.now()
         defer { isLoading = false; PerfLog.log("refresh (total, mostly network wait)", since: t0) }
 
@@ -496,7 +505,7 @@ final class AppModel {
     /// Reads LinkedIn/StepStone/Indeed alert e-mails from Apple Mail, imports the jobs on the
     /// server (queued while offline). Automatic: after a refresh, at most every 15 minutes, only while Mail
     /// is running (never launches Mail by itself). `manual`: "Jetzt importieren".
-    func importJobAlerts(manual: Bool = false) async {
+    func importJobAlerts(manual: Bool = false, continuing: Bool = false) async {
         guard manual || settings.jobAlertsEnabled || settings.employerRepliesEnabled, !isImportingAlerts else { return }
         let mailRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.mail" }
         let due = alertState.lastRun.map { Date.now.timeIntervalSince($0) >= 900 } ?? true
@@ -505,17 +514,39 @@ final class AppModel {
         var state = alertState
         let api: JobImportAPI? = isOnline ? client : nil
         let outcome: JobAlertOutcome
-        let readMail = manual || (due && mailRunning)
+        let readMail = manual || ((due || continuing) && mailRunning)
         var replies: EmployerReplyOutcome?
+        // One incremental pass over the mailboxes serves replies, sent mails and job alerts.
+        var reader = ScannedMailReader([])
+        var scanAgain = false
+        defer { if scanAgain { continueMailScan() } }
+        if readMail {
+            let first = state.scanned == nil
+            let t0 = PerfLog.now()
+            do {
+                let pass = try await alertReader.scan(
+                    account: settings.jobAlertAccount,
+                    daysBack: first ? min(settings.jobAlertDays, MailScanner.firstScanDays) : settings.jobAlertDays,
+                    known: state.knownMailIDs, thorough: manual, from: state.scanBookmark)
+                reader = ScannedMailReader(pass.mails)
+                state.markScanned(pass.mails.map(\.id))
+                // A resumed scan is followed by one from the top: new mails may have arrived meanwhile.
+                scanAgain = pass.next != nil || state.scanBookmark != nil
+                state.scanBookmark = pass.next
+            } catch {
+                reader = ScannedMailReader([], error: (error as? LocalizedError)?.errorDescription ?? "\(error)")
+            }
+            PerfLog.log("mail scan (background)", since: t0)
+        }
         if settings.employerRepliesEnabled, readMail || (isOnline && !(state.pendingReplies ?? []).isEmpty) {
             replies = await EmployerReplyImporter.run(
-                state: &state, reader: readMail ? alertReader as? EmployerReplyReading : nil,
+                state: &state, reader: readMail ? reader : nil,
                 api: isOnline ? client : nil, account: settings.jobAlertAccount, daysBack: settings.jobAlertDays,
                 senderKeys: EmployerReplyFilter.senderKeys(applied: allJobs),
                 ownAddresses: [settings.jobAlertAccount, settings.applicantEmail])
         }
         if readMail && (manual || settings.jobAlertsEnabled) {
-            outcome = await JobAlertImporter.run(state: &state, reader: alertReader, api: api,
+            outcome = await JobAlertImporter.run(state: &state, reader: reader, api: api,
                                                  account: settings.jobAlertAccount, daysBack: settings.jobAlertDays)
         } else if api != nil, !state.pending.isEmpty {
             var o = JobAlertOutcome()  // only send what is still queued from an offline run
@@ -553,6 +584,14 @@ final class AppModel {
             rebuildLists()
             await updateHighScore(from: allJobs)
             scheduleSave()
+        }
+    }
+
+    /// The rest of a longer scan, after a pause that leaves Mail usable.
+    private func continueMailScan() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            await self?.importJobAlerts(continuing: true)
         }
     }
 

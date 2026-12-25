@@ -112,6 +112,33 @@ public enum MIMEText {
         return (plain, html)
     }
 
+    /// Decoded first `text/calendar` part of a raw message.
+    public static func calendar(of raw: String) -> String? {
+        calendarPart(raw.replacingOccurrences(of: "\r\n", with: "\n"), depth: 0)
+    }
+
+    private static func calendarPart(_ entity: String, depth: Int) -> String? {
+        guard depth < 8 else { return nil }
+        let (headers, body) = split(entity)
+        let ctype = headers["content-type"] ?? ""
+        if ctype.lowercased().hasPrefix("multipart/"), let boundary = param("boundary", in: ctype) {
+            for part in parts(body, boundary: boundary) {
+                if let c = calendarPart(part, depth: depth + 1) { return c }
+            }
+            return nil
+        }
+        guard ctype.lowercased().hasPrefix("text/calendar") else { return nil }
+        return decode(decodedBytes(body, headers), charset: param("charset", in: ctype))
+    }
+
+    private static func decodedBytes(_ body: String, _ headers: [String: String]) -> Data {
+        switch (headers["content-transfer-encoding"] ?? "").trimmingCharacters(in: .whitespaces).lowercased() {
+        case "quoted-printable": quotedPrintable(body)
+        case "base64": Data(base64Encoded: body.filter { !$0.isWhitespace }) ?? Data()
+        default: Data(body.utf8)
+        }
+    }
+
     private static func walk(_ entity: String, plain: inout String?, html: inout String?, depth: Int) {
         guard depth < 8 else { return }
         let (headers, body) = split(entity)
@@ -124,14 +151,7 @@ public enum MIMEText {
             return
         }
         guard mime == "text/plain" || mime == "text/html" else { return }
-        let cte = (headers["content-transfer-encoding"] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-        let bytes: Data
-        switch cte {
-        case "quoted-printable": bytes = quotedPrintable(body)
-        case "base64": bytes = Data(base64Encoded: body.filter { !$0.isWhitespace }) ?? Data()
-        default: bytes = Data(body.utf8)
-        }
-        let text = decode(bytes, charset: param("charset", in: ctype))
+        let text = decode(decodedBytes(body, headers), charset: param("charset", in: ctype))
         if mime == "text/plain", plain == nil { plain = text }
         if mime == "text/html", html == nil { html = text }
     }
@@ -612,8 +632,24 @@ public struct JobAlertState: Codable, Sendable, Equatable {
     /// Employer replies (EmployerReplies.swift): Message-ID → when read, and the server queue.
     public var processedReplies: [String: Date]?
     public var pendingReplies: [EmployerReplyMail]?
+    /// Every message the incremental scan has seen (MailScanner), relevant or not.
+    public var scanned: [String: Date]?
+    /// Set while a longer scan is unfinished; the next pass continues there.
+    public var scanBookmark: MailScanner.Bookmark?
 
     public init() {}
+
+    /// Message-IDs the scan may skip. A newer alert parser wants its mails again.
+    public var knownMailIDs: [String] {
+        guard (parserVersion ?? 1) >= JobAlertParser.version else { return Array((processedReplies ?? [:]).keys) }
+        return Array(Set(processed.keys).union((processedReplies ?? [:]).keys).union((scanned ?? [:]).keys))
+    }
+
+    public mutating func markScanned(_ ids: [String], now: Date = .now) {
+        var s = (scanned ?? [:]).filter { $0.value >= now.addingTimeInterval(-120 * 86_400) }
+        for id in ids { s[id] = now }
+        scanned = s
+    }
 }
 
 public protocol AlertMailReading: Sendable {

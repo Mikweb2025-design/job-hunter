@@ -6,7 +6,7 @@ struct JobListView: View {
     @Environment(AppModel.self) private var model
     /// SwiftUI's macOS `List` measures every row it receives (NSTableView automatic row heights):
     /// ~1100 rows = 0.3–1.4 s beach ball on every switch. So only a page is handed over at a time.
-    private static let pageSize = 120
+    private static let pageSize = 50
     @State private var shown = JobListView.pageSize
 
     var body: some View {
@@ -74,13 +74,11 @@ struct JobListView: View {
     }
 
     private var title: String {
-        if item == .far { return "Zu weit" }
         return item.category?.title ?? (item == .recent ? "Neu – letzte \(AppModel.recentDays) Tage" : "Alle Stellen")
     }
 
     private var emptyText: String {
         switch item {
-        case .far: "Keine Stellen als „Zu weit“ markiert – weder E-Mail noch Portal."
         case .manual: "Keine offenen Stellen ohne E-Mail-Adresse."
         case .automatic: "Keine offenen Stellen mit Bewerbungs-Adresse."
         case .ghosting: "Keine Ghosting-Fälle – alle Bewerbungen liegen unter 15 Tagen oder haben eine Antwort."
@@ -104,9 +102,6 @@ struct JobListView: View {
         case .recent:
             ListHint(icon: "sparkles", tint: .purple,
                      text: "Neueste zuerst – auch Stellen aus deinen Job-Alerts (LinkedIn, StepStone, Indeed). Bei Alerts ohne Anzeigentext: „Anzeigentext einfügen“, dann schreibt die KI das Anschreiben.")
-        case .far:
-            ListHint(icon: "mappin.slash", tint: .secondary,
-                     text: "Zu weit entfernt – diese Stellen werden weder per E-Mail noch über das Portal beworben.")
         default:
             EmptyView()
         }
@@ -135,7 +130,6 @@ private struct BulkBar: View {
                     }
                 }
                 .fixedSize()
-                Button("Zu weit") { model.setStatus(ids: ids, .zuWeit) }
                 Button("Duplikat") { model.markDuplicate(ids: ids) }
                     .help("Status Absage, Grund „Duplikat“ – zählt nicht als Antwort")
                 Button("KI-Anschreiben") { model.writeLetters(ids: ids) }
@@ -254,7 +248,7 @@ struct ApplyMethodLabel: View {
             case .ghosting:
                 label(ghostingText, "hourglass", .secondary, bold: false)
             case .later:
-                label(job.status == .zuWeit ? "Zu weit – nicht bewerben" : "Später/abgelehnt",
+                label("Später/abgelehnt",
                       "pause.circle", .gray, bold: false)
             }
         }

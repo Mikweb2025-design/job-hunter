@@ -365,7 +365,7 @@ def test_dashboard_views_today_and_mark_applied(client, fake_oc):
     html = c.get("/").text
     # Navigation: Heute, Neu, Automatisch, Manuell, Tracker, Postausgang, Profil (+ Beworben/Später/Zu weit)
     for href in ('/today"', "?view=recent", "?view=auto", "?view=manual", '/tracker"', '/outbox"', '/profile"',
-                 "?view=applied", "?view=later", "?view=far"):
+                 "?view=applied", "?view=later"):
         assert href in html
     assert "Automatisch (E-Mail an jobs@acme.de)" in html and "MANUELL – über Portal bewerben" in html
     assert "Alle Vorlagen schreiben (max 10)" in html

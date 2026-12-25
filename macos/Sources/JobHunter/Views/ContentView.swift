@@ -9,49 +9,26 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
-            if model.sidebarSelection == .tracker || model.sidebarSelection == .interviews {
-                // Tracker: sidebar + full-width Kanban; the selected job opens in an inspector.
-                NavigationSplitView(columnVisibility: $columns) {
-                    SidebarView()
-                        .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
-                } detail: {
-                    Group {
-                        if model.sidebarSelection == .interviews { InterviewsView() } else { TrackerView() }
-                    }
-                        .safeAreaInset(edge: .top, spacing: 0) { banners }
-                        .inspector(isPresented: Binding(get: { model.selectedJobID != nil },
-                                                        set: { if !$0 { model.selectedJobID = nil } })) {
-                            if let id = model.selectedJobID {
-                                JobDetailView(jobID: id)
-                                    .id(id)
-                                    .inspectorColumnWidth(min: 380, ideal: 520, max: 760)
-                            }
-                        }
+        // ONE split view for every item: switching between a two- and a three-column split view rebuilt
+        // the whole window (sidebar, toolbar, lists) and froze the app for up to a second.
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
+        } detail: {
+            Group {
+                switch model.sidebarSelection ?? .today {
+                case .tracker: TrackerView().safeAreaInset(edge: .top, spacing: 0) { banners }
+                case .interviews: InterviewsView().safeAreaInset(edge: .top, spacing: 0) { banners }
+                case let item: listAndDetail(item)
                 }
-            } else {
-                NavigationSplitView(columnVisibility: $columns) {
-                    SidebarView()
-                        .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
-                } content: {
-                    Group {
-                        switch model.sidebarSelection ?? .today {
-                        case .today: TodayView()
-                        case .outbox: OutboxView()
-                        case let item: JobListView(item: item)
-                        }
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) { banners }
-                    .navigationSplitViewColumnWidth(min: 380, ideal: 460, max: 640)
-                } detail: {
-                    if let id = model.selectedJobID {
-                        JobDetailView(jobID: id)
-                            .id(id)
-                            .safeAreaInset(edge: .top, spacing: 0) { SendBanner(compact: true) }
-                    } else {
-                        ContentUnavailableView("Keine Stelle ausgewählt", systemImage: "doc.text.magnifyingglass",
-                                               description: Text("Wähle links eine Stelle aus."))
-                    }
+            }
+            // Tracker/Colloqui use the full width; the selected job opens in an inspector.
+            .inspector(isPresented: Binding(get: { isWide && model.selectedJobID != nil },
+                                            set: { if !$0 && isWide { model.selectedJobID = nil } })) {
+                if isWide, let id = model.selectedJobID {
+                    JobDetailView(jobID: id)
+                        .id(id)
+                        .inspectorColumnWidth(min: 380, ideal: 520, max: 760)
                 }
             }
         }
@@ -104,6 +81,34 @@ struct ContentView: View {
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text("opencode (\(model.settings.letterModel)) schreibt nacheinander für \(model.templateLetterJobs.count) offene Stellen ein 4-Satz-Anschreiben und speichert es (offline: wartet auf Synchronisierung). Es wird nichts gesendet. Dauer ca. 20–60 s pro Stelle; jederzeit abbrechbar.")
+        }
+    }
+
+    private var isWide: Bool { model.sidebarSelection == .tracker || model.sidebarSelection == .interviews }
+
+    private func listAndDetail(_ item: SidebarItem) -> some View {
+        HSplitView {
+            Group {
+                switch item {
+                case .today: TodayView()
+                case .outbox: OutboxView()
+                default: JobListView(item: item)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) { banners }
+            .frame(minWidth: 380, idealWidth: 460, maxWidth: 640, maxHeight: .infinity)
+            Group {
+                if let id = model.selectedJobID {
+                    JobDetailView(jobID: id)
+                        .id(id)
+                        .safeAreaInset(edge: .top, spacing: 0) { SendBanner(compact: true) }
+                } else {
+                    ContentUnavailableView("Keine Stelle ausgewählt", systemImage: "doc.text.magnifyingglass",
+                                           description: Text("Wähle links eine Stelle aus."))
+                }
+            }
+            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
         }
     }
 
