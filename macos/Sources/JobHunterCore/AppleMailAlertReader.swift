@@ -7,6 +7,12 @@ import Foundation
 public protocol MailScanning: Sendable {
     func scan(account: String, daysBack: Int, known: [String], thorough: Bool,
               from start: MailScanner.Bookmark?) async throws -> MailScanner.Pass
+    /// Message-ID of the newest mail in the account's INBOX (one cheap request); nil if unreadable.
+    func newestID(account: String) async throws -> String?
+}
+
+extension MailScanning {
+    public func newestID(account: String) async throws -> String? { nil }
 }
 
 public struct AppleMailAlertReader: MailScanning {
@@ -23,6 +29,11 @@ public struct AppleMailAlertReader: MailScanning {
     public func scan(account: String, daysBack: Int, known: [String], thorough: Bool,
                      from start: MailScanner.Bookmark?) async throws -> MailScanner.Pass {
         try await MailScanner.scan(account: account, daysBack: daysBack, known: known, thorough: thorough, from: start)
+    }
+
+    public func newestID(account: String) async throws -> String? {
+        let id = try await AppleMailSender.call("newest_id", [.text(account)], source: MailScanner.scriptSource) { $0.stringValue }
+        return id.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Names of the accounts configured in Mail (for the settings picker).

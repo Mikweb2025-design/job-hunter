@@ -139,6 +139,8 @@ final class AppModel {
     }
 
     private var refreshLoop: Task<Void, Never>?
+    private var mailWatch: Task<Void, Never>?
+    private var lastNewestMail: String?
     private var runPoll: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
 
@@ -358,7 +360,32 @@ final class AppModel {
             Task { await NotificationManager.shared.requestAuthorization() }
         }
         restartAutoRefresh()
+        startMailWatch()
         Task { await loadModels() }
+    }
+
+    /// Looks every 2 minutes whether a new mail arrived, so an invitation shows up right away instead of
+    /// after the next full import (up to 20 minutes later).
+    private func startMailWatch() {
+        mailWatch?.cancel()
+        mailWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(120))
+                await self?.checkNewMail()
+            }
+        }
+    }
+
+    /// One cheap request (ID of the newest mail); reads the mailboxes only if that mail is unknown.
+    private func checkNewMail() async {
+        guard settings.jobAlertsEnabled || settings.employerRepliesEnabled, !isImportingAlerts,
+              !allJobs.isEmpty,     // the employers of the tracked jobs decide which mails count
+              NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.apple.mail" }),
+              let newest = try? await alertReader.newestID(account: settings.jobAlertAccount),
+              newest != lastNewestMail, !isImportingAlerts else { return }
+        lastNewestMail = newest
+        guard !alertState.knownMailIDs.contains(newest) else { return }
+        await importJobAlerts(newMail: true)
     }
 
     /// (Re)starts the periodic refresh with the configured interval. While offline it retries
@@ -489,6 +516,7 @@ final class AppModel {
             await processOutbox()
         }
         await importJobAlerts()
+        await checkNewMail()
         await prefetchDetails(client)
         await autoReplaceTemplates(client)
     }
@@ -503,9 +531,9 @@ final class AppModel {
     // MARK: Job-Alerts (Apple Mail, read-only)
 
     /// Reads LinkedIn/StepStone/Indeed alert e-mails from Apple Mail, imports the jobs on the
-    /// server (queued while offline). Automatic: after a refresh, at most every 15 minutes, only while Mail
-    /// is running (never launches Mail by itself). `manual`: "Jetzt importieren".
-    func importJobAlerts(manual: Bool = false, continuing: Bool = false) async {
+    /// server (queued while offline). Automatic: when a new mail arrived (`checkNewMail`) and after a refresh
+    /// at most every 15 minutes, only while Mail is running (never launches Mail by itself). `manual`: "Jetzt importieren".
+    func importJobAlerts(manual: Bool = false, continuing: Bool = false, newMail: Bool = false) async {
         guard manual || settings.jobAlertsEnabled || settings.employerRepliesEnabled, !isImportingAlerts else { return }
         let mailRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.mail" }
         let due = alertState.lastRun.map { Date.now.timeIntervalSince($0) >= 900 } ?? true
@@ -514,7 +542,7 @@ final class AppModel {
         var state = alertState
         let api: JobImportAPI? = isOnline ? client : nil
         let outcome: JobAlertOutcome
-        let readMail = manual || ((due || continuing) && mailRunning)
+        let readMail = manual || ((due || continuing || newMail) && mailRunning)
         var replies: EmployerReplyOutcome?
         // One incremental pass over the mailboxes serves replies, sent mails and job alerts.
         var reader = ScannedMailReader([])

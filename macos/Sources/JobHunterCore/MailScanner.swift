@@ -77,6 +77,25 @@ public enum MailScanner {
         return false
     end has_any
 
+    on newest_id(accountName)
+        set acc to find_account(accountName)
+        with timeout of 30 seconds
+            tell application "Mail"
+                repeat with n in {"INBOX", "Posteingang"}
+                    try
+                        set m to message 1 of mailbox (contents of n) of acc
+                        set mid to message id of m
+                        if mid is missing value or mid is "" then set mid to "mail-local:" & (id of m as text)
+                        return mid
+                    on error number errNo
+                        if errNo is -1743 or errNo is -600 then error number errNo
+                    end try
+                end repeat
+            end tell
+        end timeout
+        return ""
+    end newest_id
+
     on scan(accountName, daysBack, knownIDs, sourceSenders, markers, inviteSubjects, stopAfter, maxCount, maxSeconds, startBox, startIndex, startName, stopResumed)
         set acc to find_account(accountName)
         set cutoff to (current date) - (daysBack * days)
