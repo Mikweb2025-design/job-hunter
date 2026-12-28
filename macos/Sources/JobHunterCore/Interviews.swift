@@ -85,13 +85,15 @@ public enum Interviews {
         func isMeeting(_ u: URL) -> Bool {
             let h = (u.host ?? "").lowercased()
             return ["teams.", "zoom.", "meet.google", "webex", "whereby", "cronofy", "calendly", "bookings"].contains { h.contains($0) }
+                || h.hasPrefix("meet.")
         }
         return urls.filter(isMeeting) + urls.filter { !isMeeting($0) }
     }
 
     public static func isMeetingLink(_ url: URL) -> Bool {
         let h = (url.host ?? "").lowercased()
-        return ["teams.", "zoom.", "meet.google", "webex", "whereby"].contains { h.contains($0) }
+        // "meet.": self-hosted rooms of the employer (Jitsi, OpenTalk … – meet.example.org/rooms/…)
+        return h.hasPrefix("meet.") || ["teams.", "zoom.", "meet.google", "webex", "whereby"].contains { h.contains($0) }
     }
 
     /// Notes without the 🔗/📅 machine lines' URLs noise: the human-readable lines of the interview mails.

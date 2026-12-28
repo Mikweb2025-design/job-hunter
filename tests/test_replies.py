@@ -726,3 +726,61 @@ def test_bookings_invitation_with_any_subject_sets_the_interview_date(ctx):
     assert out["matched"] == [j["id"]] and out["kinds"] == {"einladung": 1}
     assert job["interview_at"] == "2026-12-28T15:15" and "teams.microsoft.com/meet/1" in job["notes"]
     assert not job["docs_requested"]
+
+
+def _thread(mid, subject, body, at):
+    m = item(mid, "Erika Muster <jobs@beispielfirma.de>", subject, body)
+    m.received_at = at
+    return m
+
+
+def _rejected(db):
+    j = add_job(db, title="Support Engineer Linux & Kubernetes (m/w/d)", company="Beispielfirma")
+    db.update_job(j["id"], status="absage", close_reason="absage_firma", applied_date="2026-11-04",
+                  status_updated_at="2026-11-04T10:44:39+00:00")
+    return j["id"]
+
+
+def test_second_application_after_absage_gets_its_own_job_and_interview(ctx):
+    _, _, db = ctx
+    old = _rejected(db)
+    mails = [
+        _thread("<u1@x>", "Deine Bewerbung bei Beispielfirma / Your application at Beispielfirma",
+                "Hallo Max, vielen Dank für die Zusendung deiner Bewerbung als IT Consultant (m/w/d) und das damit "
+                "verbundene Interesse an unserem Unternehmen.", "2026-12-15T13:02:27+00:00"),
+        _thread("<u2@x>", "Einladung zum Videointerview",
+                "Hallo Max, nochmals vielen Dank für deine Bewerbung als IT Consultant (m/w/d). Wir laden dich herzlich "
+                "zu einem Videointerview ein: Mittwoch, 06.01.27 um 15:00 Uhr", "2026-12-18T12:11:44+00:00"),
+        _thread("<u3@x>", "Re: Einladung zum Videointerview",
+                "Hallo Max, ich würde dir gerne einen anderen Terminvorschlag machen. Würde es dir auch am Mittwoch, "
+                "13.01.27 um 15:00 Uhr passen?", "2026-12-21T09:18:38+00:00"),
+        _thread("<u4@x>", "Re: Einladung zum Videointerview",
+                "Hallo Max, wunderbar, dann triffst du unseren Team Lead am 13.01.27 um 15:00 Uhr hier: "
+                "https://meet.beispielfirma.de/rooms/abc-def/join Viele Grüße", "2026-12-28T08:31:26+00:00"),
+    ]
+    out = replies.record_replies(db, mails)
+    new = db.get_job(out["matched"][0])
+    assert new["id"] != old and set(out["matched"]) == {new["id"]}
+    assert new["title"] == "IT Consultant (m/w/d)" and new["applied_date"] == "2026-12-15"
+    assert new["status"] == "gespraech" and new["interview_at"] == "2027-01-13T15:00"
+    assert "https://meet.beispielfirma.de/rooms/abc-def/join" in new["notes"]
+    kept = db.get_job(old)
+    assert kept["status"] == "absage" and not kept["interview_at"] and not kept["notes"]
+
+
+def test_dated_invitation_after_absage_reopens_the_same_application(ctx):
+    _, _, db = ctx
+    old = _rejected(db)
+    replies.record_replies(db, [_thread("<v1@x>", "Einladung zum Videointerview",
+        "Hallo Max, wir laden dich nun doch zu einem Videointerview ein: Mittwoch, 13.01.27 um 15:00 Uhr",
+        "2026-12-18T12:11:44+00:00")])
+    j = db.get_job(old)
+    assert j["status"] == "gespraech" and j["close_reason"] is None and j["interview_at"] == "2027-01-13T15:00"
+
+
+def test_mail_older_than_the_absage_stays_with_the_rejected_job(ctx):
+    _, _, db = ctx
+    old = _rejected(db)
+    out = replies.record_replies(db, [_thread("<o1@x>", "Einladung zum Videointerview",
+        "Hallo Max, wir laden dich zu einem Videointerview ein: 02.11.26 um 15:00 Uhr", "2026-10-28T12:00:00+00:00")])
+    assert out["matched"] == [old] and db.get_job(old)["status"] == "absage"

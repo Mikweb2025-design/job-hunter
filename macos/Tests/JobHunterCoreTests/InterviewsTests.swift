@@ -36,5 +36,6 @@ struct InterviewsTests {
         let notes = "📅 Einladung\n🔗 Link: https://example.com/jobs https://teams.microsoft.com/l/meetup-join/abc"
         let urls = Interviews.links(in: notes)
         #expect(urls.first?.host == "teams.microsoft.com" && Interviews.isMeetingLink(urls[0]) && urls.count == 2)
+        #expect(Interviews.isMeetingLink(URL(string: "https://meet.beispiel.de/rooms/abc/join")!))
     }
 }

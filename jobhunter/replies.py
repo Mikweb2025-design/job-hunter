@@ -412,9 +412,9 @@ def _fmt(iso: str) -> str:
         return iso[:10]
 
 
-_MEETING_URL = re.compile(r"https?://[^\s<>\"')\]]*(?:teams\.microsoft\.com|teams\.live\.com|zoom\.us|meet\.google\.com|"
+_MEETING_URL = re.compile(r"https?://(?:meet\.|[^\s<>\"')\]]*(?:teams\.microsoft\.com|teams\.live\.com|zoom\.us|meet\.google\.com|"
                           r"webex\.com|whereby\.com|gotomeeting|cronofy\.com|calendly\.com|bookings\.microsoft|"
-                          r"outlook\.office365\.com/owa/calendar|booking\.)[^\s<>\"')\]]*", re.I)
+                          r"outlook\.office365\.com/owa/calendar|booking\.))[^\s<>\"')\]]*", re.I)
 
 
 def meeting_link(body: str) -> str | None:
@@ -732,6 +732,40 @@ def receipt_job(db: Database, identity: tuple[str, str], received: str) -> dict 
     return db.get_job(job_id) if job_id else None
 
 
+# "deine Bewerbung als IT Consultant (m/w/d)": only with the gender marker, so that "Bewerbung als PDF" is no title.
+_APPLIED_AS = re.compile(r"\b(?:bewerbung|application)\s+(?:als|as|for|für)\s+([^.!?:„“]{2,110}?"
+                         r"\((?:[mwfdxgn]\s*[/|,*]\s*)+[mwfdxgn]\))", re.I)
+
+
+def current_application(db: Database, it: ReplyItem, job: dict, received: str, kind: str) -> dict:
+    """A later mail of an employer that had already rejected `job` belongs to a newer application there.
+
+    The old application matches by company, so without this an invitation for the second one would stay
+    hidden under "Absage". A role named in the mail decides (and is added if it is not tracked yet);
+    without one, the latest open application at the same employer."""
+    job = db.get_job(job["id"]) or job
+    if job["status"] != "absage" or job.get("close_reason") != "absage_firma" \
+            or received <= (job.get("status_updated_at") or ""):
+        return job
+    m = _APPLIED_AS.search(" ".join(f"{it.subject}\n{strip_quoted(it.body)}".split()))
+    title = _clean_title(m.group(1)) if m else ""
+    if title and _title_matches(job.get("title") or "", title):
+        return job
+    others = [j for j in candidate_jobs(db)
+              if j["id"] != job["id"] and _company_matches(j.get("company") or "", job.get("company") or "")]
+    if title:
+        scored = [(sc, _job_rank(j), j) for j in others if (sc := _title_matches(j.get("title") or "", title))]
+        if scored:
+            return max(scored, key=lambda s: s[:2])[2]
+        if kind in ("absage", "gesendet"):
+            return job
+        new = JobPosting(source="bewerbungsbestaetigung", source_id="", title=title, company=job["company"])
+        new_id = db.insert_job(new, 0, {}, confirmed_at=received)
+        return (db.get_job(new_id) if new_id else None) or job
+    still_open = [j for j in others if j["status"] in ("beworben", "gespraech", "angebot")]
+    return max(still_open, key=lambda j: (j.get("applied_date") or "", j["id"])) if still_open else job
+
+
 _NEWSLETTER = re.compile(r"^(?:news|newsletter|marketing|mailing|promo|offers?|deals|info-?mail)\b|mailchimp|"
                          r"sendinblue|brevo|klaviyo", re.I)
 
@@ -844,6 +878,8 @@ def _record_sent(db: Database, it: ReplyItem, jobs: list[dict], sent_domains: di
     mid = it.message_id.strip()
     received = _received(it)
     job = match_job(db, it, jobs, sent_domains, sent=True)
+    if job is not None:
+        job = current_application(db, it, job, received, "gesendet")
     kinds["gesendet"] += 1
     db.insert_reply(message_id=mid, job_id=job["id"] if job else None, received_at=received,
                     sender=(it.sender or "")[:300], subject=(it.subject or "")[:300], kind="gesendet",
@@ -944,6 +980,11 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
                 job = employer_job(db, it, received)
                 if job is not None:
                     identity = (job.get("title") or UNKNOWN_TITLE, job.get("company") or "")
+        if job is not None:
+            job = current_application(db, it, job, received, c.kind)
+            if c.kind == "sonstiges" and (job["status"] == "gespraech" or job.get("interview_at")) \
+                    and meeting_link(it.body) and interview_time(it.subject, it.body, received):
+                c.kind = "einladung"    # "dann triffst du … am 13.01.27 um 15:00 Uhr hier: https://meet…"
         kinds[c.kind] += 1
         db.insert_reply(message_id=mid, job_id=job["id"] if job else None, received_at=received,
                         sender=(it.sender or "")[:300], subject=(it.subject or "")[:300], kind=c.kind,
@@ -984,6 +1025,10 @@ def record_replies(db: Database, items: list[ReplyItem]) -> dict:
         new_status = None
         if not user_later:
             new_status = _STATUS_MOVES.get(c.kind, {}).get(job["status"])
+            if c.kind == "einladung" and fields.get("interview_at") and job["status"] == "absage" \
+                    and job.get("close_reason") == "absage_firma":
+                new_status = "gespraech"    # the employer changed its mind: a dated invitation after the Absage
+                fields["close_reason"] = None
             if new_status is None and job["status"] in _TO_APPLIED and c.kind != "sonstiges":
                 new_status = "beworben"
         if new_status and new_status != job["status"]:

@@ -45,7 +45,7 @@ public enum MailScanner {
     /// Texts that mark a mail as a possible interview invitation → the raw source is read as well.
     public static let meetingMarkers = [
         "teams.microsoft.com", "teams.live.com", "zoom.us/", "meet.google.com", "webex.com", "whereby.com",
-        "calendly.com", "bookings.cloud.microsoft", "bookings.microsoft", "cronofy.com", "calendar.google.com",
+        "https://meet.", "calendly.com", "bookings.cloud.microsoft", "bookings.microsoft", "cronofy.com", "calendar.google.com",
     ]
     static let inviteSubjects = ["Einladung", "Invitation", "Termin", "Besprechung", "Meeting", "Interview", "Gespräch"]
 
