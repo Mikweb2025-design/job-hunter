@@ -1,5 +1,9 @@
 # Job-Hunter
 
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070BA?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?business=info%40daniele-michelin.com&currency_code=EUR&no_recurring=1)
+
+If this project helps you, you can support it with a **one-time donation** via PayPal (info@daniele-michelin.com). No subscription.
+
 **English** · [Deutsch](README.de.md) · [Italiano (technical details)](docs/README.it.md)
 
 A self-hosted job-search assistant for the German job market. Every morning it finds new postings, scores them against your profile, writes a short German cover letter with AI (opencode), and shows everything in a web dashboard and a native macOS app — with a clear split between applications that go out **automatically by e-mail** and those you do **by hand** on a company portal.
